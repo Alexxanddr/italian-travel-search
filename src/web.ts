@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 type Handler = (request: Request, clientId?: string) => Promise<Response>;
-const browserRoutes = new Set(["/providers", "/train-providers", "/locations", "/train-locations", "/journeys", "/train-journeys"]);
+const browserRoutes = new Set(["/providers", "/train-providers", "/locations", "/train-locations", "/journeys", "/train-journeys", "/train-status"]);
 const securityHeaders = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",

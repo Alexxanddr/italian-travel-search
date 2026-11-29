@@ -128,7 +128,7 @@ Without Docker, `npm run build:all` followed by `node dist/index.js` serves the 
 | `GET` | `/journeys` | Normalized one-way journey search |
 | `GET` | `/train-locations` | Trenitalia/Italo station search |
 | `GET` | `/train-journeys` | Live rail journeys, availability and nullable prices |
-| `GET` | `/train-status` | Standalone live status where enabled |
+| `GET` | `/train-status`, `/api/train-status` | Standalone live status where enabled |
 | `GET` | `/station-board` | Live arrivals/departures where enabled |
 | `POST` | `/mcp` | Stateless MCP Streamable HTTP endpoint |
 

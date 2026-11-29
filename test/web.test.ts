@@ -54,6 +54,13 @@ test("browser aliases preserve query and client identity and do not alias MCP", 
   assert.deepEqual(calls, [{ path: "/journeys?searchId=test&offset=50&limit=50", client: "synthetic-client" }, { path: "/providers", client: "legacy-client" }, { path: "/api/mcp", client: undefined }]);
 });
 
+test("browser train status reaches the status handler", async context => {
+  const web = createWebHandler(createApp([], [], []), await fixture(context));
+  const response = await web(new Request("http://localhost/api/train-status"));
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: { code: "INVALID_INPUT", message: "provider is required" } });
+});
+
 test("static requests do not consume the API rate budget and aliases share the legacy budget", async context => {
   const web = createWebHandler(createApp([], [], []), await fixture(context));
   for (let n = 0; n < 65; n++) assert.equal((await web(new Request("http://localhost/"))).status, 200);
