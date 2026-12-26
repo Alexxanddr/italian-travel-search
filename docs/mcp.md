@@ -111,6 +111,12 @@ minutes, are process-local, hold at most 32 searches and accept at most
 Calls without snapshot/searchId retain the existing offset behavior and
 response shape. Only the opt-in snapshot flow guarantees consistent pages.
 
+Compact search text reports the visible range, total, next offset when
+applicable, snapshot ID and incomplete coverage. A page beyond the last
+result is labelled exhausted. Rail text includes carriers, availability
+and observation time. Application errors carry a stable code in `_meta.code`
+and a matching text prefix.
+
 Every successful tool call contains both compact text for display and `structuredContent` matching the advertised output schema. A provider failure remains in the `errors` array when another provider succeeds.
 
 Invalid input, an unknown provider, or a process-local search limit violation returns an MCP tool result with `isError: true`. Upstream bodies, stack traces, cookies, and credentials are never included.

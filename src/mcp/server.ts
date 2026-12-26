@@ -168,7 +168,7 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
       const locations = output.locations.map(({ provider: id, name, city, id: locationId }) =>
         `- [${id}] ${name} (${city}) — ID: ${locationId}`
       );
-      return toolResult(output, [...locations, ...formatErrors(output.errors)].join("\n") || "No locations found.");
+      return toolResult(output, formatPage(output, offset, locations));
     } catch (error) {
       return toolError(error);
     }
@@ -198,7 +198,7 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
     try {
       consumeSearch();
       const output = await snapshots.page("bus", () => service.searchJourneys(validateSearchInput({ origin, destination, date, adults, children }), provider), { snapshot, searchId, offset, limit, hasQuery: [origin, destination, date, provider, adults, children].some((value) => value !== undefined) });
-      return toolResult(output, [...output.journeys.map(formatJourney), ...formatErrors(output.errors)].join("\n") || "No journeys found.");
+      return toolResult(output, formatPage(output, offset, output.journeys.map(formatJourney)));
     } catch (error) {
       return toolError(error);
     }
@@ -215,7 +215,7 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
       const result = await railService.searchLocations(validateLocationQuery(query), provider);
       const total = result.locations.length;
       const output = { locations: result.locations.slice(offset, offset + validateResultLimit(limit)).map((location) => locationSchema.parse(location)), errors: result.errors, total, truncated: total > offset + limit };
-      return toolResult(output, [...output.locations.map(({ provider: id, name, id: stationId }) => `- [${id}] ${name} — ID: ${stationId}`), ...formatErrors(output.errors)].join("\n") || "No train stations found.");
+      return toolResult(output, formatPage(output, offset, output.locations.map(({ provider: id, name, id: stationId }) => `- [${id}] ${name} — ID: ${stationId}`)));
     } catch (error) { return toolError(error); }
   });
 
@@ -228,7 +228,7 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
     try {
       consumeSearch();
       const output = await snapshots.page("train", () => railService.searchJourneys(validateSearchInput({ origin, destination, date, adults, children }), provider), { snapshot, searchId, offset, limit, hasQuery: [origin, destination, date, provider, adults, children].some((value) => value !== undefined) });
-      return toolResult(output, [...output.journeys.map((journey) => `- [${journey.provider}] ${journey.origin.name} → ${journey.destination.name}: ${journey.departure} → ${journey.arrival}, ${journey.price === null ? "price unavailable" : `${journey.price.currency} ${journey.price.amount.toFixed(2)}`}${journey.changes > 0 ? ` — ${journey.changes} change(s), via ${journey.legs.slice(0, -1).map((leg) => leg.destination.name).join(" → ")}` : ""}${journey.bookingUrl === undefined ? "" : ` — [Continue on ${journey.provider}](${journey.bookingUrl})`}${journey.warnings?.length ? ` — ${journey.warnings.join("; ")}` : ""}`), ...formatErrors(output.errors)].join("\n") || "No train journeys found.");
+      return toolResult(output, formatPage(output, offset, output.journeys.map(formatRailJourney)));
     } catch (error) { return toolError(error); }
   });
 
@@ -274,7 +274,36 @@ function toolResult(structuredContent: Record<string, unknown>, text: string): C
 
 function toolError(error: unknown): CallToolResult {
   const message = error instanceof AppError ? error.message : "Unexpected server error";
-  return { isError: true, content: [{ type: "text", text: message }] };
+  const code = error instanceof AppError ? error.code : "INTERNAL_ERROR";
+  return { isError: true, _meta: { code }, content: [{ type: "text", text: `[${code}] ${message}` }] };
+}
+
+function formatPage(page: {
+  total: number; truncated: boolean; searchId?: string;
+  errors: z.infer<typeof providerErrorSchema>[]; coverage?: z.infer<typeof coverageSchema>;
+}, offset: number, rows: string[]) {
+  const end = offset + rows.length;
+  const incomplete = page.errors.some(error => error.code !== "NO_JOURNEYS");
+  const heading = page.total === 0 ? (incomplete ? "No results returned" : "No results found")
+    : rows.length ? `${offset + 1}–${end} of ${page.total}` : `Page exhausted (total ${page.total})`;
+  const header = [heading, page.truncated && `next offset=${end}`, page.searchId && `searchId=${page.searchId}`,
+    incomplete && "Incomplete coverage", page.coverage?.map(c => `${c.provider} ${c.status} (${c.count})`).join(", ")];
+  return [header.filter(Boolean).join(" · "), ...rows, ...formatErrors(page.errors)].join("\n");
+}
+
+function formatRailJourney(journey: z.infer<typeof railJourneySchema>): string {
+  const services = journey.legs.map(leg => leg.transportMode === "urban_transfer" || leg.trainNumber === "UB"
+    ? "urban transfer" : `${leg.operator ?? journey.provider} ${leg.trainNumber}`);
+  const availability = journey.available === null ? "availability unknown" : journey.available ? "available" : "unavailable";
+  return [
+    `- [${journey.provider}] ${journey.origin.name} → ${journey.destination.name} · ${journey.departure} → ${journey.arrival}`,
+    services.join(" → "),
+    journey.changes > 0 && `${journey.changes} change(s), via ${journey.legs.slice(0, -1).map(leg => leg.destination.name).join(" → ")}`,
+    journey.price ? `${journey.price.currency} ${journey.price.amount.toFixed(2)}` : "price unavailable",
+    availability, `${journey.price?.source ?? journey.timetableSource.source} observed ${journey.price?.observedAt ?? journey.timetableSource.publishedAt}`,
+    ...journey.warnings ?? [],
+    journey.bookingUrl && `[Continue on ${journey.provider}](${journey.bookingUrl})`,
+  ].filter(Boolean).join(" · ");
 }
 
 function formatJourney(journey: z.infer<typeof journeySchema>): string {
@@ -284,7 +313,7 @@ function formatJourney(journey: z.infer<typeof journeySchema>): string {
   const hours = Math.floor(journey.durationMinutes / 60);
   const minutes = journey.durationMinutes % 60;
   const duration = hours === 0 ? `${minutes} min` : `${hours}h${minutes === 0 ? "" : ` ${minutes}m`}`;
-  return `- [${journey.provider}] ${journey.origin.name}${journey.origin.address ? ` (${journey.origin.address})` : ""} → ${journey.destination.name}${journey.destination.address ? ` (${journey.destination.address})` : ""}: ${journey.departure} → ${journey.arrival}, ${duration}, ${price}, ${availability}${booking}`;
+  return `- [${journey.provider}] ${journey.origin.name}${journey.origin.address ? ` (${journey.origin.address})` : ""} → ${journey.destination.name}${journey.destination.address ? ` (${journey.destination.address})` : ""}: ${journey.departure} → ${journey.arrival}, ${duration}, ${price}, ${availability}, passenger basis unknown${journey.observedAt ? `, observed ${journey.observedAt}` : ""}${booking}`;
 }
 
 function formatErrors(errors: Array<z.infer<typeof providerErrorSchema>>): string[] {

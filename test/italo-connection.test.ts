@@ -149,6 +149,8 @@ test("preserves partner operators, Cosenza, total fare and changes through HTTP/
   assert.equal(first.journeys[0]!.destination.name, "Cosenza");
   assert.equal(first.journeys[0]!.price!.amount, 22.6);
   assert.match(JSON.stringify(result.content), /via Paola/);
+  assert.match(JSON.stringify(result.content), /trenitalia 5000/);
+  assert.match(JSON.stringify(result.content), /available.*observed/);
   const http = await httpApp(new Request(`http://localhost/train-journeys?searchId=${first.searchId}&offset=0&limit=1`));
   assert.equal(http.status, 200);
   assert.deepEqual((await http.json() as { journeys: RailJourney[] }).journeys, first.journeys);

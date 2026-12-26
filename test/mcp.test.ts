@@ -416,6 +416,17 @@ test("freezes full provider coverage across MCP and HTTP pages, including empty 
   const result = await client.callTool({ name: "search_journeys", arguments: { origin: "Roma", destination: "Milano", date: futureDate, snapshot: true } });
   const first = result.structuredContent as { searchId: string; coverage: unknown; total: number };
   assert.equal(first.total, 51);
+  const text = JSON.stringify(result.content);
+  assert.match(text, /1–50 of 51.*offset=50/);
+  assert.ok(text.includes(first.searchId));
+  assert.match(text, /Incomplete coverage/);
+  for (const [offset, pattern] of [[50, /51–51 of 51/], [51, /Page exhausted.*51/]] as const) {
+    const page = await client.callTool({ name: "search_journeys", arguments: { searchId: first.searchId, offset } });
+    assert.match(JSON.stringify(page.content), pattern);
+  }
+  const expired = await client.callTool({ name: "search_journeys", arguments: { searchId: "00000000-0000-0000-0000-000000000000" } });
+  assert.equal(expired._meta?.code, "SEARCH_EXPIRED");
+  assert.match(JSON.stringify(expired.content), /SEARCH_EXPIRED/);
   assert.deepEqual(first.coverage, [
     { provider: "50", status: "success", count: 50 }, { provider: "1", status: "success", count: 1 },
     { provider: "0", status: "empty", count: 0 }, { provider: "-1", status: "error", count: 0 },
