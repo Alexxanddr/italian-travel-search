@@ -287,3 +287,33 @@ test('keeps focus and creates each of 151 paged cards once', async ({ page }) =>
   await expect(page.locator('.trip details').first()).toHaveAttribute('open');
   await expect(page.locator('html')).toHaveAttribute('data-cards', '151');
 });
+
+test('filters survive rotation and long labels fit at 320px with readable booking controls', async ({ page }) => {
+  await mock(page);
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto(share({ mode: 'bus', origin: 'Villafranca'.repeat(7) }));
+  await expect(page.locator('.trip')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.setViewportSize({ width: 844, height: 390 });
+  const mode = page.locator('#filters [name=mode]');
+  await expect(mode).toBeVisible();
+  await mode.selectOption('bus');
+  await page.setViewportSize({ width: 320, height: 680 });
+  await openFilters(page);
+  await expect(mode).toHaveValue('bus');
+  const booking = page.locator('.booking');
+  for (const action of ['normal', 'focus', 'hover']) {
+    if (action === 'focus') await booking.focus();
+    if (action === 'hover') await booking.hover();
+    const contrast = await booking.evaluate(element => {
+      const luminance = (color: string) => color.match(/\d+/g)!.slice(0, 3).map(Number).reduce((sum, channel, index) => {
+        const c = channel / 255;
+        return sum + [0.2126, 0.7152, 0.0722][index]! * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      }, 0);
+      const style = getComputedStyle(element);
+      const fg = luminance(style.color), bg = luminance(style.backgroundColor);
+      return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+    });
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
+  }
+});

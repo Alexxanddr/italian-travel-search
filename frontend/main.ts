@@ -254,7 +254,12 @@ window.addEventListener('popstate', () => {
   for (const id of ['search-status','coverage','suggestions']) $(`#${id}`).innerHTML = '';
 });
 fillForm(readQuery(location.search)); field('date').min = romeDate();
-$<HTMLDetailsElement>('#filter-panel').open = !matchMedia('(max-width: 700px)').matches;
+const filterPanel = $<HTMLDetailsElement>('#filter-panel');
+const narrow = matchMedia('(max-width: 700px)');
+filterPanel.open = !narrow.matches;
+narrow.addEventListener('change', () => {
+  if (!narrow.matches) filterPanel.open = true;
+});
 if (location.search) void search(fromForm(), false);
 setInterval(updateRateLimit, 1000);
 setInterval(() => { field('date').min = romeDate(); if (active) renderComparison(); }, 60000);

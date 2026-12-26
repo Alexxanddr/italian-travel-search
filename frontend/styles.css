@@ -287,6 +287,12 @@ main {
   color:#ffaaa3;
   font-size:14px;
 }
+.search-summary,.trip,.coverage,.options,.suggestion {
+  overflow-wrap:anywhere;
+}
+.search-summary>div,.trip-main>* {
+  min-width:0;
+}
 .search-summary {
   position:sticky;
   top:0;
@@ -573,7 +579,7 @@ footer span {
 }
 .availability {
   margin-left:auto;
-  font-size:10px;
+  font-size:12px;
   color:#ade0c1;
 }
 .availability.unavailable {
@@ -652,7 +658,7 @@ footer span {
   letter-spacing:-.5px;
 }
 .fare>small {
-  font-size:10px;
+  font-size:12px;
   color:var(--muted);
   max-width:155px;
   align-self:end;
@@ -672,8 +678,9 @@ footer span {
   margin-top:8px;
   min-height:40px;
 }
-.booking:hover {
-  background:var(--blue);
+.booking:hover,.booking:focus-visible {
+  background:#315c7b;
+  text-decoration:underline;
 }
 .trip details {
   border-top:1px solid #2b3e4e;
@@ -893,6 +900,7 @@ footer span {
     font-size:11px;
   }
   .search-summary {
+    position:static;
     padding:13px 15px;
     gap:10px;
     border-radius:6px;
@@ -1015,9 +1023,6 @@ footer span {
   .operator {
     font-size:13px;
   }
-  .availability {
-    font-size:9px;
-  }
   .trip-main {
     grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr);
     gap:10px;
@@ -1044,7 +1049,7 @@ footer span {
     font-size:20px;
   }
   .fare>small {
-    font-size:9px;
+    font-size:12px;
     max-width:120px;
   }
   .fare .booking {
@@ -1089,9 +1094,6 @@ footer span {
 @media(min-width:701px) {
   #filter-panel>summary {
     display:none;
-  }
-  #filter-panel:not([open])>form {
-    display:grid;
   }
 }
 @media(max-width:700px) {
