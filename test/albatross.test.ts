@@ -129,3 +129,20 @@ test("builds verified Albatross booking search links for every tenant", async ()
     assert.equal(result[0]?.bookingUrl, `https://${host}/it/from/Roma/261110/to/Milano/?adulti=1`);
   }
 });
+
+test("retries unusable child categories on the next search and caches a valid ID", async () => {
+  let attempts = 0;
+  const provider = new SalemiProvider(async url => {
+    if (String(url).includes("fareCategories")) {
+      attempts++;
+      return Response.json([{ id: attempts === 1 ? "" : "child", type: 0, enabled: true, description: "Bambini" }]);
+    }
+    if (String(url).includes("locations")) return Response.json([{ id: "1", description: "Roma" }, { id: "2", description: "Milano" }]);
+    return Response.json([]);
+  });
+  const input = { origin: "Roma", destination: "Milano", date: "2027-01-15", adults: 1, children: 1 };
+  await assert.rejects(provider.searchJourneys(input), { code: "INCOMPATIBLE_RESPONSE" });
+  assert.deepEqual(await provider.searchJourneys(input), []);
+  await provider.searchJourneys({ ...input, children: 2 });
+  assert.equal(attempts, 2);
+});

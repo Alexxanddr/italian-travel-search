@@ -1,5 +1,13 @@
 import { AppError, type RailJourney, type RailSearchInput } from "../domain.ts";
-import type { RailProvider, RailQuoteProvider } from "./provider.ts";
+import type { RailProvider, RailQuote, RailQuoteProvider } from "./provider.ts";
+
+export function validateQuote(quote: RailQuote): asserts quote is RailQuote & { legs: NonNullable<RailQuote['legs']> } {
+  if (!Number.isFinite(Date.parse(quote.departure)) || !Number.isFinite(Date.parse(quote.arrival)) || Date.parse(quote.arrival) < Date.parse(quote.departure)
+    || (quote.price !== null && (!Number.isFinite(quote.price.amount) || quote.price.amount < 0))) {
+    throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid rail quote timing or price", 502);
+  }
+  if (quote.legs === undefined || quote.legs.length === 0) throw new AppError("INCOMPATIBLE_RESPONSE", "Rail quote has no usable journey legs", 502);
+}
 
 export class LiveRailProvider implements RailProvider {
   readonly id: RailProvider["id"];
@@ -9,11 +17,7 @@ export class LiveRailProvider implements RailProvider {
   async searchJourneys(input: RailSearchInput): Promise<RailJourney[]> {
     const quotes = await this.#source.searchQuotes(input);
     return quotes.map((quote, index) => {
-      if (!Number.isFinite(Date.parse(quote.departure)) || !Number.isFinite(Date.parse(quote.arrival)) || Date.parse(quote.arrival) < Date.parse(quote.departure)
-        || (quote.price !== null && (!Number.isFinite(quote.price.amount) || quote.price.amount < 0))) {
-        throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid rail quote timing or price", 502);
-      }
-      if (quote.legs === undefined || quote.legs.length === 0) throw new AppError("INCOMPATIBLE_RESPONSE", "Rail quote has no usable journey legs", 502);
+      validateQuote(quote);
       const warnings = quote.legs.filter((leg) => leg.includedInPrice === false).map((leg) => `Transfer not included in quoted price: ${leg.origin.name} → ${leg.destination.name}`);
       return {
         provider: this.id,

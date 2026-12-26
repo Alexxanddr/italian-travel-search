@@ -43,7 +43,7 @@ test("fails safely on quote rate limits and ambiguous locations", async () => {
 
 test("reports the upstream pagination bound instead of silently returning a truncated set", async () => {
   const provider = new TrenitaliaQuoteProvider(async () => Response.json({ solutions: Array.from({ length: 10 }, (_, index) => ({ solution: {
-    id: String(index), departureTime: "2026-11-10T08:00:00+01:00", arrivalTime: "2026-11-10T10:00:00+01:00", nodes: [],
+    id: String(index), departureTime: "2026-11-10T08:00:00+01:00", arrivalTime: "2026-11-10T10:00:00+01:00", nodes: [{ origin: "Roma", destination: "Milano", departureTime: "2026-11-10T08:00:00+01:00", arrivalTime: "2026-11-10T10:00:00+01:00", train: { name: "1000" } }],
   } })) }));
   await assert.rejects(provider.searchQuotes({ ...input, origin: "IT::StopPlace:otherTRENITALIA:1", destination: "IT::StopPlace:otherTRENITALIA:2" }), /pagination safety limit/);
 });
@@ -88,4 +88,15 @@ test("reuses exact discovery names, groups and localized aliases without guessin
   await search("Roma Termini");
   assert.deepEqual(ids, [1,1,2,2,3,3,1,2]);
   await assert.rejects(search("Rende (Cosenza Nord)"), { code: "UNKNOWN_LOCATION" });
+});
+
+test("recovers immediately from an empty leg list without poisoning the quote cache", async () => {
+  const departureTime = "2026-11-10T09:00:00+01:00", arrivalTime = "2026-11-10T10:00:00+01:00";
+  const nodes: object[] = [];
+  const source = new LiveRailProvider(new TrenitaliaQuoteProvider(async () =>
+    Response.json({ solutions: [{ solution: { departureTime, arrivalTime, nodes } }] })));
+  const query = { ...input, origin: "IT::StopPlace:1", destination: "IT::StopPlace:2" };
+  await assert.rejects(source.searchJourneys(query), { code: "INCOMPATIBLE_RESPONSE" });
+  nodes.push({ origin: "Roma", destination: "Milano", departureTime, arrivalTime, train: { name: "1000" } });
+  assert.equal((await source.searchJourneys(query))[0]?.legs.length, 1);
 });

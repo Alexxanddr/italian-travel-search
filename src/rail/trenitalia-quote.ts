@@ -1,3 +1,4 @@
+import { validateQuote } from "./booking.ts";
 import { stationMatches, stationSearchTerm } from "../station-names.ts";
 import { AppError, type Location, type RailSearchInput } from "../domain.ts";
 import type { RailQuote, RailQuoteProvider } from "./provider.ts";
@@ -79,6 +80,7 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
       if (solutions.length < 10 || nextDay) break;
       if (offset === 90) throw new AppError("QUOTE_UNAVAILABLE", "Trenitalia quote result exceeded the pagination safety limit", 503);
     }
+    quotes.forEach(validateQuote);
     this.#cache.set(key, quotes);
     return quotes;
   }

@@ -51,7 +51,7 @@ Use `GET /providers` to inspect configured adapter status, but note that it also
 
 ## Caches
 
-Successful bus journeys and rail quote observations are cached for 60 seconds. Locations, destination catalogs, Albatross stop labels and fare categories are cached for one hour. Caches:
+Successful bus journeys and rail quote observations are cached for 60 seconds. Locations, destination catalogs, Albatross stop labels and validated child fare IDs are cached for one hour. Caches:
 
 - live only in process memory;
 - are not shared between replicas;

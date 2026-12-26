@@ -136,7 +136,7 @@ export class AlbatrossProvider implements Provider {
   private readonly config: ProviderConfig;
   private readonly fetcher: Fetcher;
   private localitiesCache?: { expiresAt: number; value: Locality[] };
-  private fareCategoriesCache?: { expiresAt: number; value: unknown[] };
+  private childFareCache?: { expiresAt: number; id: string };
   private stopsCache?: { expiresAt: number; value: ReadonlyMap<string, Stop> };
   private readonly destinationsCache = new TtlCache<Locality[]>(locationCacheMs);
   private readonly journeysCache = new TtlCache<Journey[]>(journeyCacheMs);
@@ -222,34 +222,26 @@ export class AlbatrossProvider implements Provider {
   }
 
   private async passengers(adults: number, children: number): Promise<Array<{ fId: string | null; extra: {}; subGroupId: number }>> {
-    let childFareId: string | undefined;
-    if (children > 0) {
-      const categories = await this.fareCategories();
-      const childFare = categories.find((value) => {
-        if (typeof value !== "object" || value === null) return false;
-        const category = value as RecordValue;
-        return category.enabled === true && category.type === 0 && typeof category.description === "string"
-          && /bambin|ridotto\s*0-/i.test(category.description);
-      }) as RecordValue | undefined;
-      childFareId = typeof childFare?.id === "string" ? childFare.id : undefined;
-      if (childFareId === undefined) {
-        throw new AppError("INCOMPATIBLE_RESPONSE", `${this.id} child fare category is missing`, 502);
-      }
-    }
+    const childFareId = children > 0 ? await this.childFare() : null;
     return [
       ...Array.from({ length: adults }, (_, subGroupId) => ({ fId: null, extra: {}, subGroupId })),
-      ...Array.from({ length: children }, (_, index) => ({ fId: childFareId ?? null, extra: {}, subGroupId: adults + index })),
+      ...Array.from({ length: children }, (_, index) => ({ fId: childFareId, extra: {}, subGroupId: adults + index })),
     ];
   }
 
-  private async fareCategories(): Promise<unknown[]> {
-    if (this.fareCategoriesCache !== undefined && this.fareCategoriesCache.expiresAt > Date.now()) {
-      return this.fareCategoriesCache.value;
+  private async childFare(): Promise<string> {
+    if (this.childFareCache && this.childFareCache.expiresAt > Date.now()) return this.childFareCache.id;
+    const categories = await this.getJson(`${this.config.baseUrl}fareCategories`);
+    if (!Array.isArray(categories)) throw new AppError("INCOMPATIBLE_RESPONSE", "Missing fare categories", 502);
+    for (const raw of categories) {
+      const row = record(raw, "fare category", this.id);
+      if (row.enabled === true && row.type === 0 && typeof row.description === "string" && /bambin|ridotto\s*0-/i.test(row.description)
+          && typeof row.id === "string" && row.id.trim()) {
+        this.childFareCache = { expiresAt: Date.now() + locationCacheMs, id: row.id };
+        return row.id;
+      }
     }
-    const value = await this.getJson(`${this.config.baseUrl}fareCategories`);
-    if (!Array.isArray(value)) throw new AppError("INCOMPATIBLE_RESPONSE", `${this.id} fare categories are missing`, 502);
-    this.fareCategoriesCache = { expiresAt: Date.now() + locationCacheMs, value };
-    return value;
+    throw new AppError("INCOMPATIBLE_RESPONSE", `${this.id} child fare category is missing`, 502);
   }
 
   private async getJson(url: string, init: RequestInit = {}): Promise<unknown> {
