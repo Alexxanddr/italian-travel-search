@@ -131,3 +131,13 @@ test('unified city search uses provider-specific all-stations IDs and keeps nati
   assert.equal((result.trips[0]!.data as import('../contracts.ts').RailJourney).legs[1]!.operator,'trenitalia');
   assert.match(result.route!,/Roma \(Tutte\) → Cosenza/);
 });
+
+test('rejects invalid bus observations and inconsistent provider coverage', async () => {
+  for (const bad of [{ journeys: [{ ...bus(), observedAt: 'bad' }] }, { coverage: [{ provider: 'other', count: 1, status: 'success' }] }]) {
+    const api = new Api(async input => json(urlOf(input).pathname.endsWith('providers')
+      ? { providers: [{ id: 'itabus' }] } : { ...page([bus()]), ...bad }));
+    let states: ProviderState[] = [];
+    await runSearch(api, { ...query, mode: 'bus' }, new AbortController().signal, s => { states = s; });
+    assert.equal(states[0]?.errors[0]?.code, 'INCOMPATIBLE_RESPONSE');
+  }
+});

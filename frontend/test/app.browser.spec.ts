@@ -52,6 +52,10 @@ test('search form, keyboard autocomplete, share URL and official link', async ({
   await expect(page.locator('#trip-list')).toContainText('Rende Cosenza Nord');
   await expect(page.locator('#trip-list')).toContainText('16 gen 2027');
   await expect(page.locator('#trip-list')).toContainText('Cambi non dichiarati');
+  await expect(page.locator('#search-status')).toContainText('1 viaggio trovato');
+  await expect(page.locator('.fare')).toContainText('per persona o complessivo');
+  await expect(page.locator('.trip-details')).toContainText('10:58');
+  await expect(page.locator('#coverage')).toContainText('Risultati conservati fino alle');
   await expect(page.locator('#trip-list a.booking')).toHaveAttribute('href', 'https://app.itabus.it/');
   expect(new URL(page.url()).searchParams.get('mode')).toBe('bus');
   expect(requests.filter(r => r.pathname.endsWith('/journeys'))).toHaveLength(1);
@@ -78,7 +82,7 @@ test('both modes, partial failure and progressive results preserve the successfu
 test('rail only loads all 53 results and sorts/filters the whole loaded coverage', async ({ page }) => {
   const requests = await mock(page, { many: true });
   await page.goto(share({ mode: 'train' }));
-  await expect(page.locator('#search-status')).toContainText('54 risultati caricati su 54');
+  await expect(page.locator('#search-status')).toContainText('54 viaggi trovati');
   await expect(page.locator('#trip-list article')).toHaveCount(54);
   await page.locator('#sort').selectOption('price');
   await expect(page.locator('#trip-list article').first()).toContainText('44,80 EUR');
@@ -131,15 +135,16 @@ test('null fare, excluded UB transfer, details and source remain explicit', asyn
 test('expired page removes its old data and offers explicit whole-search restart', async ({ page }) => {
   await mock(page, { many: true, expired: true }); await page.goto(share({ mode: 'train' }));
   await expect(page.locator('#coverage')).toContainText('SEARCH_EXPIRED');
+  await expect(page.locator('#coverage')).toContainText('Risultati scaduti');
   await expect(page.locator('#trip-list article')).toHaveCount(1);
   await expect(page.locator('#search-status')).toContainText('Ricerca incompleta');
   await expect(page.getByRole('button', { name: 'Aggiorna ricerca' })).toBeEnabled();
 });
 test('empty success and rate-limit error have distinct states', async ({ page }) => {
   await mock(page, { empty: true }); await page.goto(share({ mode: 'bus' }));
-  await expect(page.locator('#trip-list')).toContainText('Nessuna disponibilità restituita');
+  await expect(page.locator('#trip-list')).toContainText('Nessuna corsa trovata per questa tratta e data');
   await page.unrouteAll({ behavior: 'wait' }); await mock(page, { rate: true }); await page.goto(share({ mode: 'bus' }));
-  await expect(page.locator('#trip-list')).toContainText('La ricerca non è completa');
+  await expect(page.locator('#trip-list')).toContainText('Non siamo riusciti a verificare tutti gli operatori');
   await expect(page.locator('#coverage')).toContainText('RATE_LIMITED');
   await expect(page.locator('#restart')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Cerca', exact: true })).toBeDisabled();

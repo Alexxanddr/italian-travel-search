@@ -57,6 +57,13 @@ Every HTTP request has a 90-second client deadline. AbortController cancels the 
 
 Inputs and JSON are untrusted: browser form validation is followed by API response predicates. Numeric prices, offsets, timestamps with explicit timezone (including `+0100`), station names and train legs are checked. External text is escaped before rendering. Booking URLs must be HTTPS without embedded credentials; the link is otherwise used as returned, with no invented query or fare. Booking links open with noopener/noreferrer.
 
+Binario checks optional per-provider coverage against the selected operator,
+status and unpaginated total. Bus `observedAt` is separate from snapshot
+creation and expiry. Elapsed departures remain inspectable without purchase
+links or recommendations. Explicitly excluded transfers are omitted from
+rail total filters, rankings and price suggestions. Rendering reuses trip
+elements while paging. Internal links preserve the search and its filters.
+
 ## Accessibility and dates
 
 Forms have labels, native controls, visible focus and a skip link. Autocomplete exposes listbox state and active descendant, supports Up/Down, Enter, Escape and Tab. Progress has a polite live region. Details use native keyboard-operable disclosures. Open trip details and focus on their summary/booking control survive progressive rendering. Mobile filters default closed; desktop filters remain available. No nonessential animation or external media is used.
@@ -65,7 +72,7 @@ Use Europe/Rome for calendar dates and displayed clocks; use timestamps/epochs f
 
 ## Compatible backend improvements, not implemented here
 
-1. Add optional bus `priceBasis` (for example `passenger_total` or `per_person`) and quoted passenger counts, based on verified upstream semantics; add source/observedAt. Until then, bus prices cannot safely join a rail-total ranking or maximum-total filter. Do not simply multiply an undocumented bus fare.
+1. Extend the bus `priceBasis` beyond `unknown` only when verified by the operator. Until then, bus prices cannot safely join a rail-total ranking or maximum-total filter. Do not simply multiply an undocumented bus fare.
 2. Add optional bus `changes` and legs only when actually reported. Absence remains unknown.
 3. Propagate request cancellation through service/provider interfaces if upstream work after navigation becomes a material cost. Keep successful caches and best-effort Italo cleanup.
 4. Consider a server streaming route only if a larger provider fleet makes independent snapshots too expensive. Existing per-provider snapshot calls need no contract change.

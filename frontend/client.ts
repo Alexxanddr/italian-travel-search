@@ -15,7 +15,8 @@ const errorsValid = (value: unknown): value is ProviderError[] => Array.isArray(
 function journeyValid(value: unknown, mode: Mode): value is Journey | RailJourney {
   if (!object(value) || !text(value.provider) || !stop(value.origin) || !stop(value.destination) || !timestamp(value.departure) || !timestamp(value.arrival) || typeof value.durationMinutes !== 'number' || !Number.isFinite(value.durationMinutes) || value.durationMinutes < 0 || !price(value.price) || !(typeof value.available === 'boolean' || mode === 'train' && value.available === null)) return false;
   if (value.bookingUrl !== undefined && !text(value.bookingUrl)) return false;
-  if (mode === 'bus') return text(value.tripId);
+  if (mode === 'bus') return text(value.tripId) && (value.observedAt === undefined || timestamp(value.observedAt))
+    && (value.priceBasis === undefined || value.priceBasis === 'unknown');
   return text(value.journeyId) && typeof value.changes === 'number' && Number.isInteger(value.changes) && value.changes >= 0 &&
     Array.isArray(value.legs) && value.legs.every(l => object(l) && text(l.trainNumber) && (l.operator === undefined || l.operator === 'italo' || l.operator === 'trenitalia') && stop(l.origin) && stop(l.destination) && timestamp(l.departure) && timestamp(l.arrival) && (l.transportMode === undefined || l.transportMode === 'urban_transfer') && (l.includedInPrice === undefined || typeof l.includedInPrice === 'boolean') && (l.description === undefined || typeof l.description === 'string')) &&
     object(value.timetableSource) && text(value.timetableSource.source) && timestamp(value.timetableSource.publishedAt) &&
@@ -109,6 +110,13 @@ export async function runSearch(api: Api, query: Query, signal: AbortSignal, upd
           const data = await api.get(state.mode === 'bus' ? '/journeys' : '/train-journeys', params, signal);
           if (signal.aborted) return;
           if (!object(data) || !Array.isArray(data.journeys) || !data.journeys.every(j => journeyValid(j, state!.mode) && j.provider === state!.provider) || !errorsValid(data.errors) || !text(data.searchId) || !timestamp(data.createdAt) || !timestamp(data.expiresAt) || typeof data.total !== 'number' || !Number.isSafeInteger(data.total) || data.total < 0 || typeof data.truncated !== 'boolean' || data.journeys.length > 50 || (id && data.searchId !== id) || (state.total !== undefined && state.total !== data.total) || offset + data.journeys.length > data.total || data.truncated !== (offset + data.journeys.length < data.total) || (data.truncated && data.journeys.length !== 50)) throw new HttpError('INCOMPATIBLE_RESPONSE');
+          if (data.coverage !== undefined) {
+            const coverage = Array.isArray(data.coverage) && data.coverage.length === 1 ? data.coverage[0] : undefined;
+            const expected = data.errors.some(e => e.code !== 'NO_JOURNEYS') ? 'error' : data.total ? 'success' : 'empty';
+            if (!object(coverage) || coverage.provider !== state.provider || coverage.count !== data.total || coverage.status !== expected) {
+              throw new HttpError('INCOMPATIBLE_RESPONSE');
+            }
+          }
           id = data.searchId; state.total = data.total; state.createdAt = data.createdAt as string; state.expiresAt = data.expiresAt as string;
           state.errors = data.errors; state.trips.push(...data.journeys.map(j => ({ mode: state!.mode, data: j as Journey | RailJourney })));
           offset += data.journeys.length;
@@ -119,7 +127,7 @@ export async function runSearch(api: Api, query: Query, signal: AbortSignal, upd
         if (signal.aborted) return;
         const code = error instanceof HttpError ? error.code as ProviderError['code'] : 'PROVIDER_UNAVAILABLE';
         state.status = code === 'SEARCH_EXPIRED' ? 'expired' : 'error';
-        if (code === 'SEARCH_EXPIRED') state.trips = [];
+        if (code === 'SEARCH_EXPIRED') { state.trips = []; delete state.total; delete state.createdAt; delete state.expiresAt; }
         state.errors = [...state.errors, { provider: state.provider, code, message: 'Ricerca non completata' }]; emit();
       }
     }
@@ -127,6 +135,6 @@ export async function runSearch(api: Api, query: Query, signal: AbortSignal, upd
 }
 export const errorMessage = (code: string) => ({
   NO_JOURNEYS: 'Nessun viaggio restituito per questa tratta e data.', UNKNOWN_LOCATION: 'Località non riconosciuta: usa un nome esatto dai suggerimenti.', AMBIGUOUS_LOCATION: 'Stazione ambigua: scegli una stazione precisa.',
-  RATE_LIMITED: 'Limite di richieste raggiunto. Attendi prima di riprovare.', SEARCH_EXPIRED: 'La cache della ricerca è scaduta o non è più disponibile. Riavvia la ricerca: i vecchi risultati di questo operatore sono stati rimossi.',
+  RATE_LIMITED: 'Limite di richieste raggiunto. Attendi prima di riprovare.', SEARCH_EXPIRED: 'Risultati scaduti. Aggiorna la ricerca per controllare di nuovo questo operatore.',
   SEARCH_TOO_LARGE: 'Troppi risultati per una ricerca salvata. Scegli fermate o stazioni più precise.', INVALID_INPUT: 'Controlla località, data e passeggeri.', INCOMPATIBLE_RESPONSE: 'La risposta non è leggibile. Riprova più tardi.',
 } as Record<string, string>)[code] ?? 'Operatore temporaneamente non disponibile. Gli altri risultati restano consultabili.';
