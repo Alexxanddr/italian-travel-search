@@ -49,7 +49,8 @@ test('filters preserve unknown bus changes; price compares only known same-curre
   assert.deepEqual(filterTrips([a,b], { ...defaults, mode: 'train', from: '13:00', to: '15:00' }), [b]);
   assert.equal(sortTrips([a,c,b], 'price')[0], b);
 });
-test('recommendations are distinct, available and refuse incomparable currencies or excluded transfers', () => {
+test('recommendations are distinct, available and refuse incomparable currencies or excluded transfers', context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-15T10:00:00Z') });
   const a = trip(train()), b = trip({ ...train(1), durationMinutes: 200, price: { ...train(1).price!, amount: 90 } });
   const c = trip({ ...train(2), durationMinutes: 220, price: { ...train(2).price!, amount: 60 } });
   const picks = suggestions([a,b,c,trip({ ...bus(), available: false })]);
@@ -69,7 +70,9 @@ test('city resolution uses only exact station or explicit all-stations catalog e
   assert.equal(readQuery('?mode=train&trainOrigin=Roma+Termini&trainDestination=Cosenza').origin, 'Roma Termini');
 });
 
-test('price filters, sorting and recommendations compare only complete totals', () => {
+test('price filters, sorting and recommendations compare only complete totals', context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-15T10:00:00Z') });
+  assert.deepEqual(suggestions([trip(train())], Date.parse(train().departure)), []);
   const cheap = train(1);
   const excluded = trip({ ...cheap, legs: [{ ...cheap.legs[0]!, includedInPrice: false }] });
   const complete = trip(train());

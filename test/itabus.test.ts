@@ -154,3 +154,21 @@ test("does not resolve Paola as Pietrapaola", async () => {
     (error: unknown) => error instanceof AppError && error.code === "UNKNOWN_LOCATION",
   );
 });
+
+test("prefers saleable Itabus fares and respects route and fare blocks", async () => {
+  const data = JSON.parse(await readFile(new URL("fixtures/itabus-travels.json", import.meta.url), "utf8"));
+  const route = data.data.outbound.routes[0];
+  const read = () => parseItabusJourneys(data)[0]!;
+  route.rates = { cheap: { price: 10, available: false }, standard: { price: 20, available: true } };
+  assert.deepEqual([read().price?.amount, read().fare, read().available], [20, "standard", true]);
+  route.available = false;
+  assert.equal(read().available, false);
+  route.available = true;
+  route.rates.standard.available = false;
+  assert.equal(read().available, false);
+  route.rates.standard = { available: true, price: null };
+  assert.equal(read().price, null);
+  assert.equal(read().available, true);
+  route.rates.available = false;
+  assert.equal(read().available, false);
+});

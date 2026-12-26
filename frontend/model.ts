@@ -61,7 +61,7 @@ export function filterTrips(trips: Trip[], filters: Filters, now = Date.now()): 
     const data = trip.data, price = comparablePrice(trip), changes = rail(trip)?.changes;
     const departure = clock(data.departure);
     return (filters.mode === 'all' || trip.mode === filters.mode) && (!filters.operators.size || filters.operators.has(data.provider)) &&
-      (!filters.future || Date.parse(data.departure) > now) && (!filters.from || departure >= filters.from) && (!filters.to || departure <= filters.to) &&
+      (!filters.future || !departed(trip, now)) && (!filters.from || departure >= filters.from) && (!filters.to || departure <= filters.to) &&
       (!filters.maxPrice || (price !== null && price.currency === filters.currency && price.amount <= Number(filters.maxPrice))) &&
       (!filters.changes || (changes !== undefined && changes <= Number(filters.changes)));
   });
@@ -77,8 +77,9 @@ export function sortTrips(trips: Trip[], sort: string): Trip[] {
     return (sort === 'duration' ? a.data.durationMinutes - b.data.durationMinutes : Date.parse(a.data.departure) - Date.parse(b.data.departure)) || key(a).localeCompare(key(b));
   });
 }
-export function suggestions(trips: Trip[]): Array<{ trip: Trip; label: string; reason: string }> {
-  const available = trips.filter(t => t.data.available === true);
+export const departed = (trip: Trip, now = Date.now()) => Date.parse(trip.data.departure) <= now;
+export function suggestions(trips: Trip[], now = Date.now()): Array<{ trip: Trip; label: string; reason: string }> {
+  const available = trips.filter(t => t.data.available === true && !departed(t, now));
   const priced = available.filter(t => comparablePrice(t));
   const currencies = new Set(priced.map(t => t.data.price!.currency));
   const comparable = currencies.size === 1 ? priced : [];

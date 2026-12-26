@@ -1,6 +1,6 @@
 import type { Location } from './contracts.ts';
 import { Api, HttpError, errorMessage, runSearch, type ProviderState } from './client.ts';
-import { clock, day, duration, filterTrips, locationName, key, money, names, observation, queryString, rail, readQuery, romeDate, safeBookingUrl, sortTrips, suggestions, validQuery, type Filters, type Mode, type Query, type Trip } from './model.ts';
+import { clock, day, departed, duration, filterTrips, locationName, key, money, names, observation, queryString, rail, readQuery, romeDate, safeBookingUrl, sortTrips, suggestions, validQuery, type Filters, type Mode, type Query, type Trip } from './model.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const escape = (value: unknown) => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -102,7 +102,7 @@ function arrival(trip: Trip) {
   return `${clock(trip.data.arrival)}${romeDate(trip.data.arrival) !== romeDate(trip.data.departure) ? ` <small class="arrival-date">${day(trip.data.arrival)}</small>` : ''}`;
 }
 function renderTrip(trip: Trip): string {
-  const data = trip.data, train = rail(trip), booking = safeBookingUrl(data.bookingUrl);
+  const data = trip.data, train = rail(trip), elapsed = departed(trip), booking = !elapsed && safeBookingUrl(data.bookingUrl);
   const carriers = [...new Set(train?.legs.flatMap(l => l.operator ? [names[l.operator]] : []) ?? [])];
   const operatorLabel = carriers.length > 1 ? `${carriers.join(' + ')} · prenotazione ${names[data.provider] ?? data.provider}` : names[data.provider] ?? data.provider;
   const warning = [...(train?.warnings ?? [])];
@@ -111,8 +111,8 @@ function renderTrip(trip: Trip): string {
   const provenance = train ? `${train.price?.source ?? train.timetableSource.source} · osservato il ${observation(train.price?.observedAt ?? train.timetableSource.publishedAt)}` : `${names[data.provider] ?? data.provider} · data di osservazione non fornita dal servizio`;
   const stopLabel = (stop: Trip['data']['origin']) => `${escape(stop.name)}${'address' in stop && stop.address ? `<small>${escape(stop.address)}</small>` : ''}`;
   return `<article class="trip" tabindex="-1" id="trip-${escape(key(trip))}">
-    <div class="trip-heading"><span class="operator">${escape(operatorLabel)}</span><span class="transport ${trip.mode}">${trip.mode === 'bus' ? 'Bus' : 'Treno'}</span><span class="availability ${data.available === false ? 'unavailable' : ''}">${data.available === true ? 'Disponibilità segnalata' : data.available === false ? 'Non disponibile' : 'Disponibilità non confermata'}</span></div>
-    <div class="trip-main"><div class="endpoint"><time datetime="${escape(data.departure)}">${clock(data.departure)}</time><span>${stopLabel(data.origin)}</span></div><div class="journey-line"><strong>${duration(data.durationMinutes)}</strong><span aria-hidden="true"></span><small>${train ? train.changes === 0 ? 'Nessun cambio' : `${train.changes} ${train.changes === 1 ? 'cambio' : 'cambi'}` : 'Cambi non dichiarati'}</small></div><div class="endpoint"><time datetime="${escape(data.arrival)}">${arrival(trip)}</time><span>${stopLabel(data.destination)}</span></div><div class="fare"><strong>${escape(money(trip))}</strong><small>${train ? `${excluded ? 'Tariffa ferroviaria' : 'Totale'} · adulti ${active!.adults}, bambini ${active!.children}` : 'Base passeggeri non dichiarata'}</small>${excluded ? '<small class="excluded">Trasferimento urbano escluso dal prezzo</small>' : ''}${booking ? `<a class="booking" href="${escape(booking)}" target="_blank" rel="noopener noreferrer">${data.available === false ? 'Verifica sul sito' : 'Vai al sito ufficiale'} <span aria-hidden="true">↗</span><span class="sr-only"> di ${escape(names[data.provider] ?? data.provider)}, nuova scheda</span></a>` : '<span class="muted">Link non disponibile</span>'}</div></div>
+    <div class="trip-heading"><span class="operator">${escape(operatorLabel)}</span><span class="transport ${trip.mode}">${trip.mode === 'bus' ? 'Bus' : 'Treno'}</span><span class="availability ${elapsed || data.available === false ? 'unavailable' : ''}">${elapsed ? 'Già partita' : data.available === true ? 'Disponibilità segnalata' : data.available === false ? 'Non disponibile' : 'Disponibilità non confermata'}</span></div>
+    <div class="trip-main"><div class="endpoint"><time datetime="${escape(data.departure)}">${clock(data.departure)}</time><span>${stopLabel(data.origin)}</span></div><div class="journey-line"><strong>${duration(data.durationMinutes)}</strong><span aria-hidden="true"></span><small>${train ? train.changes === 0 ? 'Nessun cambio' : `${train.changes} ${train.changes === 1 ? 'cambio' : 'cambi'}` : 'Cambi non dichiarati'}</small></div><div class="endpoint"><time datetime="${escape(data.arrival)}">${arrival(trip)}</time><span>${stopLabel(data.destination)}</span></div><div class="fare"><strong>${escape(money(trip))}</strong><small>${train ? `${excluded ? 'Tariffa ferroviaria' : 'Totale'} · adulti ${active!.adults}, bambini ${active!.children}` : 'Base passeggeri non dichiarata'}</small>${excluded ? '<small class="excluded">Trasferimento urbano escluso dal prezzo</small>' : ''}${booking ? `<a class="booking" href="${escape(booking)}" target="_blank" rel="noopener noreferrer">${data.available === false ? 'Verifica sul sito' : 'Vai al sito ufficiale'} <span aria-hidden="true">↗</span><span class="sr-only"> di ${escape(names[data.provider] ?? data.provider)}, nuova scheda</span></a>` : elapsed ? '' : '<span class="muted">Link non disponibile</span>'}</div></div>
     ${warning.length ? `<div class="warnings" role="note">${[...new Set(warning)].map(w => `<p>${escape(w)}</p>`).join('')}</div>` : ''}
     <details data-trip="${escape(key(trip))}"><summary>Dettagli del viaggio e del prezzo</summary><div class="trip-details">${train ? `<ol class="legs">${train.legs.map((leg, index) => {
       const previous = train.legs[index - 1];
@@ -207,4 +207,4 @@ fillForm(readQuery(location.search)); field('date').min = romeDate();
 $<HTMLDetailsElement>('#filter-panel').open = !matchMedia('(max-width: 700px)').matches;
 if (location.search) void search(fromForm(), false);
 setInterval(updateRateLimit, 1000);
-setInterval(() => { field('date').min = romeDate(); if (active && readFilters().future) renderComparison(); }, 60000);
+setInterval(() => { field('date').min = romeDate(); if (active) renderComparison(); }, 60000);

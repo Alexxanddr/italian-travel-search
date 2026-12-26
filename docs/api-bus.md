@@ -124,6 +124,8 @@ such as `COS1` or `COS3` keeps the search restricted to that stop.
 Both returned stop codes must match the request or be catalogued children
 of the selected cities. Missing or unrelated codes cause an
 `INCOMPATIBLE_RESPONSE` before the result is cached.
+An available fare takes precedence over a cheaper sold-out fare. A blocked
+route remains unavailable regardless of individual fares.
 The returned `bookingUrl` uses resolved codes, `datestart` and passenger
 counts, matching the official search form. FlixBus links use the Italian
 booking site so the displayed currency matches EUR.

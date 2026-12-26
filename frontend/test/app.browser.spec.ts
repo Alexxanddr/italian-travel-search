@@ -101,6 +101,11 @@ test('today hides elapsed departures; toggle retains original date and overnight
   await expect(page.locator('#trip-list article')).toHaveCount(2);
   expect(requests.filter(r => r.pathname.endsWith('/journeys'))).toHaveLength(1);
   expect(new URL(page.url()).searchParams.get('date')).toBe('2026-11-05');
+  await expect(page.locator('.availability').first()).toHaveText('Già partita');
+  await page.clock.fastForward(9 * 3600_000 + 60_000);
+  await expect(page.locator('.availability').last()).toHaveText('Già partita');
+  await expect(page.locator('a.suggestion')).toHaveCount(0);
+  await expect(page.locator('a.booking')).toHaveCount(0);
 });
 test('null fare, excluded UB transfer, details and source remain explicit', async ({ page }) => {
   await mock(page, { nullable: true }); await page.goto(share());

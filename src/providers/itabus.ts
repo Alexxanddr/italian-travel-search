@@ -51,28 +51,32 @@ function cheapestRate(value: unknown): { fare?: string; amount?: number; currenc
   const rates = record(value, "rates");
   const candidates: Array<{ fare: string; amount: number; currency: string; available: boolean }> = [];
 
-  function visit(node: unknown, path: string[]): void {
+  let unpricedAvailable = false;
+  function visit(node: unknown, path: string[], enabled = true): void {
     if (Array.isArray(node)) {
-      node.forEach((child) => visit(child, path));
+      node.forEach((child) => visit(child, path, enabled));
       return;
     }
     if (typeof node !== "object" || node === null) return;
     const rate = node as RecordValue;
+    const available = enabled && rate.available !== false;
+    if (available && rate.available === true && Object.hasOwn(rate, 'price') && rate.price == null) unpricedAvailable = true;
     const amount = fareAmount(rate.price);
     if (amount !== null) {
       candidates.push({
         fare: typeof rate.product_family_id === "string" ? rate.product_family_id : path.at(-1) ?? "UNKNOWN",
         amount,
         currency: rate.currency === undefined ? "EUR" : fareCurrency(rate.currency),
-        available: rate.available !== false,
+        available,
       });
       return;
     }
-    for (const [key, child] of Object.entries(rate)) visit(child, [...path, key]);
+    for (const [key, child] of Object.entries(rate)) visit(child, [...path, key], available);
   }
 
   visit(rates, []);
-  const cheapest = candidates.sort((left, right) => left.amount - right.amount)[0];
+  const cheapest = candidates.sort((a, b) => Number(b.available) - Number(a.available) || a.amount - b.amount)[0];
+  if (!cheapest?.available && unpricedAvailable) return { available: true };
   return cheapest === undefined ? { available: rates.available === true } : cheapest;
 }
 
