@@ -1,3 +1,4 @@
+import { stationMatches, stationSearchTerm } from "../station-names.ts";
 import { AppError, type Location, type RailSearchInput } from "../domain.ts";
 import type { RailQuote, RailQuoteProvider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
@@ -17,7 +18,7 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
   async searchLocations(query: string): Promise<Location[]> {
     const cached = this.#locations.get(query);
     if (cached !== undefined) return cached;
-    const locations = array(await this.request(`/locations/search?${new URLSearchParams({ name: stripLocalizedName(query), limit: "50" })}`)).map((raw) => {
+    const locations = array(await this.request(`/locations/search?${new URLSearchParams({ name: stationSearchTerm(query), limit: "50" })}`)).map((raw) => {
       const row = object(raw), name = requiredString(row.name);
       if (typeof row.id !== "number" || !Number.isSafeInteger(row.id)) throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid Trenitalia station ID", 502);
       return { provider: this.id, id: `IT::StopPlace:otherTRENITALIA:${row.id}`, name, city: name, source: "live" as const, observedAt: new Date().toISOString() };
@@ -85,8 +86,8 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
   private async location(name: string): Promise<number> {
     const embedded = /^IT::StopPlace:(?:otherTRENITALIA:)?(\d+)$/.exec(name)?.[1];
     if (embedded !== undefined && Number.isSafeInteger(Number(embedded))) return Number(embedded);
-    const data = array(await this.request(`/locations/search?${new URLSearchParams({ name: stripLocalizedName(name), limit: "10" })}`));
-    const matches = data.map(object).filter((item) => optionalString(item.name)?.localeCompare(stripLocalizedName(name), undefined, { sensitivity: "accent" }) === 0);
+    const data = array(await this.request(`/locations/search?${new URLSearchParams({ name: stationSearchTerm(name), limit: "10" })}`));
+    const matches = stationMatches(data.map(object).map(row => ({ id: row.id, name: requiredString(row.name) })), name);
     if (matches.length !== 1 || typeof matches[0]?.id !== "number") throw new AppError(matches.length > 1 ? "AMBIGUOUS_LOCATION" : "UNKNOWN_LOCATION", `Trenitalia location ${name} was not resolved exactly`, 400);
     return matches[0].id;
   }
@@ -107,7 +108,6 @@ function transferFare(train: Record<string, unknown>) {
   if (fields.some(field => /\b(?:included\s+in\s+(?:the\s+)?price|inclus[oa]\s+nel\s+prezzo)\b/i.test(field))) return { includedInPrice: true };
   return {};
 }
-function stripLocalizedName(value: string) { return value.replace(/\s+\([^)]*\)$/, ""); }
 function object(value: unknown): Record<string, unknown> { if (typeof value !== "object" || value === null || Array.isArray(value)) throw new AppError("INCOMPATIBLE_RESPONSE", "Incompatible Trenitalia quote response", 502); return value as Record<string, unknown>; }
 function optionalObject(value: unknown) { return value === undefined || value === null ? {} : object(value); }
 function array(value: unknown): unknown[] { if (!Array.isArray(value)) throw new AppError("INCOMPATIBLE_RESPONSE", "Incompatible Trenitalia quote response", 502); return value; }

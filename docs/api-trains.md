@@ -117,7 +117,10 @@ curl 'http://127.0.0.1:3000/train-locations?query=Roma'
 }
 ```
 
-Use station names for cross-operator searches. IDs are operator-specific.
+Use station names for cross-operator searches. IDs take precedence over exact
+names, followed by translated city suffixes (Rome, Milan, Venice, Florence,
+Naples, Turin and Genoa) and explicit all-stations groups. Other parenthetical
+qualifiers distinguish physical stations. Ambiguous names require a station ID. IDs are operator-specific.
 
 ## `GET /train-journeys`
 

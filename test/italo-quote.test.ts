@@ -84,3 +84,20 @@ test("discovers enabled Italo stations anonymously and preserves their IDs", asy
   assert.equal(stations[0]?.id, "IT::StopPlace:RMT");
   assert.equal(stations[0]?.source, "live");
 });
+
+test("resolves exact Italo station names before aliases and rejects duplicate labels", async () => {
+  const provider = new ItaloQuoteProvider(async (request) => {
+    const url = String(request);
+    if (url.endsWith("/login")) return Response.json({}, { headers: { "set-cookie": "BIGSessionToken=test" } });
+    if (url.endsWith("stations/list")) return Response.json({
+      RMT: { name: "Roma Termini (Rome)" }, MC_: { name: "Milano Centrale" },
+      A: { name: "Duplicate" }, B: { name: "Duplicate" },
+    });
+    if (url.endsWith("/booking")) return Response.json({ operationId: "op", pollAfter: 0 });
+    return Response.json({ trips: [] });
+  });
+  for (const origin of ["Roma Termini (Rome)", "Roma Termini", "IT::StopPlace:RMT"]) {
+    assert.deepEqual(await provider.searchQuotes({ ...input, origin }), []);
+  }
+  await assert.rejects(provider.searchQuotes({ ...input, origin: "Duplicate" }), { code: "AMBIGUOUS_LOCATION" });
+});

@@ -1,3 +1,4 @@
+import { stationMatches } from "../station-names.ts";
 import { randomBytes } from "node:crypto";
 import { AppError, type Location, type RailSearchInput } from "../domain.ts";
 import { offsetRomeDateTime } from "./time.ts";
@@ -88,15 +89,12 @@ export class ItaloQuoteProvider implements RailQuoteProvider {
 function stationId(value: string, stations: Record<string, unknown>) {
   const code = /(?:^|:)StopPlace:([^:]+)$/.exec(value)?.[1] ?? value;
   if (Object.hasOwn(stations, code) && object(stations[code]).isDisabled !== true) return code;
-  const byName = (name: string) => Object.entries(stations).filter(([, raw]) => {
+  const matches = stationMatches(Object.entries(stations).flatMap(([id, raw]) => {
     const station = object(raw);
-    return station.isDisabled !== true && optionalString(station.name)?.localeCompare(name, "it", { sensitivity: "accent" }) === 0;
-  });
-  let matches = byName(value);
-  const name = value.replace(/\s+\([^)]*\)$/, "");
-  if (!matches.length && name !== value && !groupCity(value)) matches = byName(name);
+    return station.isDisabled === true ? [] : [{ id, name: requiredString(station.name) }];
+  }), value);
   if (matches.length !== 1) throw new AppError(matches.length > 1 ? "AMBIGUOUS_LOCATION" : "UNKNOWN_LOCATION", `Italo location ${value} was not resolved exactly`, 400);
-  return matches[0][0];
+  return matches[0].id;
 }
 
 type Endpoint = { id: string; name: string };

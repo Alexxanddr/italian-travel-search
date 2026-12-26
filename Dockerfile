@@ -13,7 +13,7 @@ WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/tsconfig.json frontend/index.html frontend/*.ts frontend/styles.css ./
-COPY src/domain.ts /app/src/domain.ts
+COPY src/domain.ts src/station-names.ts /app/src/
 RUN npm run build
 
 FROM node:24-alpine

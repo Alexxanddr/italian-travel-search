@@ -70,3 +70,22 @@ test("recognizes explicit inclusion, exclusion and unknown urban transfer condit
     assert.equal(Boolean(journey?.warnings?.length), expected === false);
   }
 });
+
+test("reuses exact discovery names, groups and localized aliases without guessing stops", async () => {
+  const rows = [{ id: 1, name: "Roma ( Tutte Le Stazioni )" }, { id: 2, name: "Roma Termini (Rome)" }, { id: 3, name: "Rende" }];
+  const ids: number[] = [];
+  const provider = new TrenitaliaQuoteProvider(async (url, init) => {
+    if (String(url).includes("locations/search")) return Response.json(rows);
+    ids.push(JSON.parse(String(init?.body)).departureLocationId);
+    return Response.json({ solutions: [] });
+  });
+  const search = (origin: string) => provider.searchQuotes({ ...input, origin, destination: "IT::StopPlace:4" });
+  for (const location of await provider.searchLocations("Roma")) {
+    await search(location.name);
+    await search(location.id);
+  }
+  await search("Roma");
+  await search("Roma Termini");
+  assert.deepEqual(ids, [1,1,2,2,3,3,1,2]);
+  await assert.rejects(search("Rende (Cosenza Nord)"), { code: "UNKNOWN_LOCATION" });
+});

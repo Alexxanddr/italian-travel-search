@@ -1,3 +1,4 @@
+import { stationMatches } from '../src/station-names.ts';
 import type { Journey, Location, RailJourney, SearchInput } from './contracts.ts';
 
 export type Mode = 'bus' | 'train';
@@ -5,12 +6,11 @@ export type Trip = { mode: Mode; data: Journey | RailJourney };
 export type Query = SearchInput & { mode: 'both' | Mode };
 export const locationName = (name: string) => name.replace(/\s*\(\s*tutte(?:\s+le\s+stazioni)?\s*\)\s*$/i, '').trim();
 export function resolveRailLocation(locations: Location[], provider: string, query: string): Location | undefined {
-  const normalized = query.trim().toLocaleLowerCase('it');
   const candidates = locations.filter(l => l.provider === provider);
-  const exact = candidates.filter(l => l.id === query || l.name.toLocaleLowerCase('it') === normalized);
-  if (exact.length === 1) return exact[0];
-  const city = candidates.filter(l => locationName(l.name).toLocaleLowerCase('it') === normalized);
-  return city.length === 1 ? city[0] : undefined;
+  const byId = candidates.find(l => l.id === query);
+  if (byId) return byId;
+  const matches = stationMatches(candidates, query);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 export const names: Record<string, string> = { itabus: 'Itabus', salemi: 'Autoservizi Salemi', federico: 'Autolinee Federico', marinobus: 'MarinoBus', flixbus: 'FlixBus', trenitalia: 'Trenitalia', italo: 'Italo' };
 const parts = (value: string | number | Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
