@@ -121,6 +121,9 @@ following day does not. FlixBus's “after midnight” suggestions are excluded.
 For Itabus, an exact city name or parent-city ID (for example `COS_T`)
 searches all its stops, including Rende/Cosenza Nord. A physical stop ID
 such as `COS1` or `COS3` keeps the search restricted to that stop.
+Both returned stop codes must match the request or be catalogued children
+of the selected cities. Missing or unrelated codes cause an
+`INCOMPATIBLE_RESPONSE` before the result is cached.
 The returned `bookingUrl` uses resolved codes, `datestart` and passenger
 counts, matching the official search form. FlixBus links use the Italian
 booking site so the displayed currency matches EUR.

@@ -73,6 +73,12 @@ shape containing an Italo journey followed by a Trenitalia regional journey,
 with one segment per journey. Other shapes still fail explicitly. These are
 connections already offered by the booking API, not independently combined tickets.
 
+Italo checks the first departure and last arrival against the requested
+station codes before caching. For an explicit group such as `Roma (Tutte)`,
+the adapter also accepts a catalog station whose name starts with that city
+followed by a space. Individual stations require an exact code. Missing
+endpoint codes and mismatched solutions produce `INCOMPATIBLE_RESPONSE`.
+
 ## `GET /train-locations`
 
 | Parameter | Required | Meaning |

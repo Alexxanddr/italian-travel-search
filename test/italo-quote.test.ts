@@ -14,7 +14,7 @@ test("normalizes an anonymous synthetic Italo booking quote and cleans up its se
     if (url.endsWith("/api/login")) return Response.json({ status: 200, isAnonymous: true }, { headers: { "set-cookie": "BIGSessionToken=synthetic-token; Path=/; Secure" } });
     if (url.endsWith("stations/list")) return Response.json({ RMT: { name: "Roma Termini", isDisabled: false }, MC_: { name: "Milano Centrale", isDisabled: false } });
     if (url.endsWith("/booking") && init?.method === "POST") { bookingBody = JSON.parse(String(init.body)) as Record<string, unknown>; return Response.json({ operationId: "synthetic-operation", pollAfter: 0 }, { status: 202 }); }
-    if (url.includes("booking/status/")) return Response.json({ bookingId: "synthetic-booking", trips: [{ direction: "forward", travelSolutions: [{ journeys: [{ serviceProvider: "ITALO", segments: [{ trainNumber: "9904", std: "2026-11-10T05:40:00", sta: "2026-11-10T09:20:00", fares: [{ availableCount: 3, offerType: "Economy", productClass: "Smart", paxFares: [{ fullPaxDiscountPrice: 29.9 }, { fullPaxDiscountPrice: 14.9 }] }] }] }] }] }] });
+    if (url.includes("booking/status/")) return Response.json({ bookingId: "synthetic-booking", trips: [{ direction: "forward", travelSolutions: [{ journeys: [{ serviceProvider: "ITALO", segments: [{ departureStation: "RMT", arrivalStation: "MC_", trainNumber: "9904", std: "2026-11-10T05:40:00", sta: "2026-11-10T09:20:00", fares: [{ availableCount: 3, offerType: "Economy", productClass: "Smart", paxFares: [{ fullPaxDiscountPrice: 29.9 }, { fullPaxDiscountPrice: 14.9 }] }] }] }] }] }] });
     return Response.json({});
   };
   const provider = new ItaloQuoteProvider(fetcher);
@@ -63,7 +63,7 @@ test("cleans up sessions on timeout and never prices empty passenger fares as ze
       if (url.endsWith("/api/login")) return Response.json({}, { headers: { "set-cookie": "BIGSessionToken=synthetic; Path=/" } });
       if (url.endsWith("stations/list")) return Response.json({ RMT: { name: "Roma Termini" }, MC_: { name: "Milano Centrale" } });
       if (url.endsWith("/booking") && init?.method === "POST") return Response.json({ operationId: "test", pollAfter: 0, operationTimeout: timedOut ? 0 : 1000 }, { status: 202 });
-      if (url.includes("booking/status")) return Response.json({ trips: [{ direction: "forward", travelSolutions: [{ journeys: [{ serviceProvider: "ITALO", segments: [{ trainNumber: "1", std: "2026-11-10T08:00:00", sta: "2026-11-10T10:00:00", fares: [{ availableCount: 1, paxFares: [] }] }] }] }] }] });
+      if (url.includes("booking/status")) return Response.json({ trips: [{ direction: "forward", travelSolutions: [{ journeys: [{ serviceProvider: "ITALO", segments: [{ departureStation: "RMT", arrivalStation: "MC_", trainNumber: "1", std: "2026-11-10T08:00:00", sta: "2026-11-10T10:00:00", fares: [{ availableCount: 1, paxFares: [] }] }] }] }] }] });
       if (url.endsWith("working-sessions")) cleaned = true;
       return Response.json({});
     });

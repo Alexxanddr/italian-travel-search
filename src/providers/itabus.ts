@@ -93,11 +93,11 @@ export function parseItabusJourneys(payload: unknown, input?: SearchInput): Jour
       provider: "itabus",
       tripId: typeof route.id === "string" ? route.id : string(route.service_name, "service_name"),
       origin: {
-        id: typeof origin.code === "string" ? origin.code : string(origin.name, "origin.name"),
+        id: string(origin.code, "origin.code"),
         name: string(origin.name, "origin.name"),
       },
       destination: {
-        id: typeof destination.code === "string" ? destination.code : string(destination.name, "destination.name"),
+        id: string(destination.code, "destination.code"),
         name: string(destination.name, "destination.name"),
       },
       departure,
@@ -166,6 +166,14 @@ function resolveStation(stations: Station[], value: string): Station {
   throw new AppError("UNKNOWN_LOCATION", `Unknown Itabus location: ${value}`, 404);
 }
 
+function stopIds(requested: Station, stations: Station[]): Set<string> {
+  const ids = new Set([requested.id]);
+  if (requested.parent === undefined) {
+    for (const station of stations) if (station.parent === requested.id) ids.add(station.id);
+  }
+  return ids;
+}
+
 export class ItabusProvider implements Provider {
   readonly id = "itabus";
   readonly status = "available";
@@ -216,6 +224,10 @@ export class ItabusProvider implements Provider {
     const cached = this.journeysCache.get(url);
     if (cached !== undefined) return cached;
     const journeys = parseItabusJourneys(await this.getJson(url), { ...input, origin: origin.id, destination: destination.id });
+    const origins = stopIds(origin, stations), destinations = stopIds(destination, stations);
+    if (journeys.some(journey => !origins.has(journey.origin.id) || !destinations.has(journey.destination.id))) {
+      throw new AppError("INCOMPATIBLE_RESPONSE", "Itabus journey does not match the requested stops", 502);
+    }
     this.journeysCache.set(url, journeys);
     return journeys;
   }

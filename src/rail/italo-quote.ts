@@ -85,12 +85,30 @@ export class ItaloQuoteProvider implements RailQuoteProvider {
 function stationId(value: string, stations: Record<string, unknown>) {
   const code = /(?:^|:)StopPlace:([^:]+)$/.exec(value)?.[1] ?? value;
   if (Object.hasOwn(stations, code) && object(stations[code]).isDisabled !== true) return code;
+  const byName = (name: string) => Object.entries(stations).filter(([, raw]) => {
+    const station = object(raw);
+    return station.isDisabled !== true && optionalString(station.name)?.localeCompare(name, "it", { sensitivity: "accent" }) === 0;
+  });
+  let matches = byName(value);
   const name = value.replace(/\s+\([^)]*\)$/, "");
-  const matches = Object.entries(stations).filter(([, raw]) => { const station = object(raw); return station.isDisabled !== true && optionalString(station.name)?.localeCompare(name, undefined, { sensitivity: "accent" }) === 0; });
+  if (!matches.length && name !== value && !groupCity(value)) matches = byName(name);
   if (matches.length !== 1) throw new AppError(matches.length > 1 ? "AMBIGUOUS_LOCATION" : "UNKNOWN_LOCATION", `Italo location ${value} was not resolved exactly`, 400);
   return matches[0][0];
 }
-function parseQuotes(result: Record<string, unknown>, origin: { id: string; name: string }, destination: { id: string; name: string }, stations: Record<string, unknown>, passengerCount: number): RailQuote[] {
+
+type Endpoint = { id: string; name: string };
+
+function groupCity(name: string) {
+  return /^(.+?)\s+\(Tutte\)$/i.exec(name)?.[1]?.toLocaleLowerCase("it");
+}
+
+function matchesEndpoint(requested: Endpoint, actual: Endpoint) {
+  if (actual.id === requested.id) return true;
+  const city = groupCity(requested.name);
+  return city !== undefined && actual.name.toLocaleLowerCase("it").startsWith(city + " ");
+}
+
+function parseQuotes(result: Record<string, unknown>, origin: Endpoint, destination: Endpoint, stations: Record<string, unknown>, passengerCount: number): RailQuote[] {
   const observedAt = new Date().toISOString();
   const trip = array(result.trips).map(object).find((value) => value.direction === "forward");
   if (trip === undefined) return [];
@@ -107,9 +125,8 @@ function parseQuotes(result: Record<string, unknown>, origin: { id: string; name
       if (!Number.isFinite(Date.parse(departure)) || !Number.isFinite(Date.parse(arrival)) || Date.parse(arrival) < Date.parse(departure)) {
         throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid Italo connection timing", 502);
       }
-      const endpoint = (code: unknown, fallback: { id: string; name: string }) => {
-        if (code === undefined && direct) return fallback;
-        const id = requiredString(code);
+      const endpoint = (field: "departureStation" | "arrivalStation") => {
+        const id = requiredString(segment[field] ?? journey[field]);
         if (!Object.hasOwn(stations, id)) throw new AppError("INCOMPATIBLE_RESPONSE", "Unknown Italo connection station", 502);
         return { id, name: requiredString(object(stations[id]).name) };
       };
@@ -123,9 +140,12 @@ function parseQuotes(result: Record<string, unknown>, origin: { id: string; name
         return passengers.length === passengerCount && Number.isFinite(total) && total >= 0 && (optionalNumber(fare.availableCount) ?? 0) >= passengerCount ? [{ total, fare }] : [];
       }).sort((left, right) => left.total - right.total)[0];
       return { priced, leg: { operator: index === 0 ? "italo" as const : "trenitalia" as const, trainNumber,
-        origin: endpoint(segment.departureStation, origin), destination: endpoint(segment.arrivalStation, destination), departure, arrival } };
+        origin: endpoint("departureStation"), destination: endpoint("arrivalStation"), departure, arrival } };
     });
     const first = parts[0]!, last = parts.at(-1)!;
+    if (!matchesEndpoint(origin, first.leg.origin) || !matchesEndpoint(destination, last.leg.destination)) {
+      throw new AppError("INCOMPATIBLE_RESPONSE", "Italo solution does not match the requested stations", 502);
+    }
     for (let index = 1; index < parts.length; index += 1) {
       const previous = parts[index - 1]!.leg, next = parts[index]!.leg;
       if (previous.destination.id !== next.origin.id || Date.parse(next.departure) < Date.parse(previous.arrival)) {

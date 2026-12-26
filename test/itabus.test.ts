@@ -69,7 +69,7 @@ test("searches live locations and journeys through an injected HTTP client", asy
   assert.equal((await provider.searchLocations("Roma"))[0]?.source, "live");
   const input = {
     origin: "Roma",
-    destination: "Cosenza",
+    destination: "Milano",
     date: "2026-11-10",
     adults: 1,
     children: 0,
@@ -79,7 +79,7 @@ test("searches live locations and journeys through an injected HTTP client", asy
   assert.equal(calls.filter((url) => url.includes("Api-Stations")).length, 1);
   assert.equal(calls.filter((url) => url.includes("Api-Travels")).length, 1);
   assert.match(calls.at(-1) ?? "", /origin=ROM_T/);
-  assert.match(calls.at(-1) ?? "", /destination=COS_T/);
+  assert.match(calls.at(-1) ?? "", /destination=MIL_T/);
 });
 
 test("preserves city scope, exact stop IDs and verified booking link parameters", async () => {
@@ -92,12 +92,16 @@ test("preserves city scope, exact stop IDs and verified booking link parameters"
       { code: "ROM_T", name: "Roma" }, { code: "ROM1", name: "Roma Tiburtina", parent: "ROM_T" },
       { code: "COS_T", name: "Cosenza" }, { code: "COS3", name: "Rende (Cosenza Nord)", parent: "COS_T" },
     ] });
-    const routes = [fixture.data.outbound.routes[0], { ...fixture.data.outbound.routes[0], id: "rende", destination: { code: "COS3", name: "Rende (Cosenza Nord)" } }];
+    const route = fixture.data.outbound.routes[0];
+    const routes = [
+      { ...route, destination: { code: "COS1", name: "Cosenza" } },
+      { ...route, id: "rende", destination: { code: "COS3", name: "Rende (Cosenza Nord)" } },
+    ];
     return Response.json({ data: { outbound: { routes: url.searchParams.get("destination") === "COS_T" ? routes : [routes[1]] } } });
   });
   const input = { origin: "Roma", destination: "Cosenza", date: "2026-11-10", adults: 2, children: 1 };
   const city = await provider.searchJourneys(input);
-  assert.equal(city.length, 2);
+  assert.deepEqual(city.map(journey => journey.destination.id), ["COS1", "COS3"]);
   const link = new URL(city[0]!.bookingUrl!);
   assert.equal(link.searchParams.get("origin"), "ROM_T"); assert.equal(link.searchParams.get("destination"), "COS_T");
   assert.equal(link.searchParams.get("datestart"), input.date); assert.equal(link.searchParams.has("date"), false);
@@ -105,6 +109,28 @@ test("preserves city scope, exact stop IDs and verified booking link parameters"
   const stop = await provider.searchJourneys({ ...input, origin: "ROM1", destination: "COS3" });
   assert.equal(stop.length, 1); assert.equal(calls.at(-1)!.searchParams.get("destination"), "COS3");
   assert.equal(new URL(stop[0]!.bookingUrl!).searchParams.get("origin"), "ROM1");
+  assert.equal(stop[0]!.destination.id, "COS3");
+});
+
+test("rejects foreign Itabus endpoints and sibling stops before caching", async () => {
+  const fixture = JSON.parse(await readFile(new URL("fixtures/itabus-travels.json", import.meta.url), "utf8"));
+  const route = fixture.data.outbound.routes[0];
+  const provider = new ItabusProvider(async url => String(url).endsWith("Api-Stations")
+    ? Response.json({ data: [
+      { code: "ROM_T", name: "Roma" }, { code: "ROM1", name: "Roma Tiburtina", parent: "ROM_T" },
+      { code: "COS_T", name: "Cosenza" }, { code: "COS1", name: "Cosenza Terminal", parent: "COS_T" },
+      { code: "COS3", name: "Rende", parent: "COS_T" },
+      { code: "MIL_T", name: "Milano" }, { code: "MIL1", name: "Milano Lampugnano", parent: "MIL_T" },
+    ] }) : Response.json(fixture));
+  const input = { origin: "Roma", destination: "Cosenza", date: "2026-11-10", adults: 1, children: 0 };
+  await assert.rejects(provider.searchJourneys(input), { code: "INCOMPATIBLE_RESPONSE" });
+  route.destination = { code: "COS1", name: "Cosenza Terminal" };
+  await assert.rejects(provider.searchJourneys({ ...input, destination: "COS3" }), { code: "INCOMPATIBLE_RESPONSE" });
+  await assert.rejects(provider.searchJourneys({ ...input, origin: "MIL_T" }), { code: "INCOMPATIBLE_RESPONSE" });
+  route.destination = { name: "COS3" };
+  await assert.rejects(provider.searchJourneys(input), { code: "INCOMPATIBLE_RESPONSE" });
+  route.destination = { code: "COS3", name: "Rende" };
+  assert.equal((await provider.searchJourneys(input))[0]?.destination.id, "COS3");
 });
 
 test("does not resolve Paola as Pietrapaola", async () => {

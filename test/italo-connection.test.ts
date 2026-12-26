@@ -16,7 +16,10 @@ function provider(data = fixture()) {
   const source = new ItaloQuoteProvider(async (request, init) => {
     const url = String(request); calls.push({ url, init });
     if (url.endsWith("/api/login")) return Response.json({}, { headers: { "set-cookie": "BIGSessionToken=synthetic; Path=/" } });
-    if (url.endsWith("stations/list")) return Response.json({ RMT: { name: "Roma Termini" }, PAR: { name: "Paola" }, COZ: { name: "Cosenza" }, OTHER: { name: "Other station" } });
+    if (url.endsWith("stations/list")) return Response.json({
+      RM0: { name: "Roma (Tutte)" }, RMT: { name: "Roma Termini" }, RTB: { name: "Roma Tiburtina" },
+      PAR: { name: "Paola" }, COZ: { name: "Cosenza" }, OTHER: { name: "Milano Centrale" },
+    });
     if (url.endsWith("/booking") && init?.method === "POST") return Response.json({ operationId: "synthetic-operation", pollAfter: 0 }, { status: 202 });
     if (url.includes("booking/status/")) return Response.json(data);
     return Response.json({});
@@ -46,6 +49,35 @@ test("preserves the official Italo + Trenitalia connection via Paola and prices 
   assert.ok(calls.some(c => c.url.endsWith("/working-sessions") && c.init?.method === "DELETE"));
   await rail.searchJourneys(input);
   assert.equal(calls.filter(c => c.url.endsWith("/api/login")).length, 1);
+});
+
+test("refuses a truncated or misrouted Italo solution without caching or losing cleanup", async () => {
+  const data = fixture();
+  const { source, calls } = provider(data);
+  const journeys = data.trips[0].travelSolutions[0].journeys;
+  const partner = journeys.pop();
+  await assert.rejects(source.searchQuotes(input), { code: "INCOMPATIBLE_RESPONSE" });
+  assert.ok(calls.some(c => c.url.endsWith("/synthetic-connection") && c.init?.method === "DELETE"));
+  delete journeys[0].arrivalStation;
+  delete journeys[0].segments[0].arrivalStation;
+  await assert.rejects(source.searchQuotes(input), { code: "INCOMPATIBLE_RESPONSE" });
+  journeys[0].arrivalStation = "PAR";
+  journeys.push(partner);
+  partner.arrivalStation = partner.segments[0].arrivalStation = "OTHER";
+  await assert.rejects(source.searchQuotes(input), { code: "INCOMPATIBLE_RESPONSE" });
+  partner.arrivalStation = partner.segments[0].arrivalStation = "COZ";
+  journeys[0].departureStation = journeys[0].segments[0].departureStation = "RTB";
+  await assert.rejects(source.searchQuotes(input), { code: "INCOMPATIBLE_RESPONSE" });
+  journeys[0].departureStation = journeys[0].segments[0].departureStation = "RMT";
+  assert.equal((await source.searchQuotes(input))[0]?.legs?.at(-1)?.destination.id, "COZ");
+});
+
+test("accepts a physical station in the requested Italo group but never another city", async () => {
+  const { source } = provider();
+  for (const origin of ["IT::StopPlace:RM0", "Roma (Tutte)"]) {
+    assert.equal((await source.searchQuotes({ ...input, origin }))[0]?.legs?.[0]?.origin.id, "RMT");
+  }
+  await assert.rejects(source.searchQuotes({ ...input, destination: "RM0" }), { code: "INCOMPATIBLE_RESPONSE" });
 });
 
 test("never substitutes the first-leg price when a connection fare is missing or unavailable", async () => {
