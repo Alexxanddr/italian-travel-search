@@ -1,4 +1,4 @@
-import { AppError, type Location, type ProviderError, type RailJourney, type RailSearchInput } from "../domain.ts";
+import { combineJourneys, type JourneyResult, AppError, type Location, type ProviderError, type RailJourney, type RailSearchInput } from "../domain.ts";
 import type { RailProvider } from "./provider.ts";
 
 export class RailSearchService {
@@ -20,17 +20,15 @@ export class RailSearchService {
     return { locations: settled.flatMap(({ locations }) => locations), errors: settled.flatMap(({ errors }) => errors) };
   }
 
-  async searchJourneys(input: RailSearchInput, providerId?: string): Promise<{ journeys: RailJourney[]; errors: ProviderError[] }> {
-    const settled = await Promise.all(this.select(providerId).map(async (provider) => {
+  async searchJourneys(input: RailSearchInput, providerId?: string): Promise<JourneyResult<RailJourney>> {
+    const providers = this.select(providerId);
+    const settled = await Promise.all(providers.map(async (provider) => {
       try {
         const journeys = await provider.searchJourneys(input);
         return { journeys, errors: journeys.length === 0 ? [{ provider: provider.id, code: "NO_JOURNEYS", message: "No train journeys found" } satisfies ProviderError] : [] };
       } catch (error) { return { journeys: [], errors: [providerError(provider.id, error)] }; }
     }));
-    return {
-      journeys: settled.flatMap(({ journeys }) => journeys).sort((left, right) => Date.parse(left.departure) - Date.parse(right.departure)),
-      errors: settled.flatMap(({ errors }) => errors),
-    };
+    return combineJourneys<RailJourney>(providers, settled);
   }
 
   private select(providerId?: string): readonly RailProvider[] {

@@ -1,4 +1,4 @@
-import { AppError, type Journey, type Location, type ProviderError, type SearchInput } from "./domain.ts";
+import { combineJourneys, type JourneyResult, AppError, type Journey, type Location, type ProviderError, type SearchInput } from "./domain.ts";
 import type { Provider } from "./providers/provider.ts";
 
 export class SearchService {
@@ -27,7 +27,7 @@ export class SearchService {
     };
   }
 
-  async searchJourneys(input: SearchInput, providerId?: string): Promise<{ journeys: Journey[]; errors: ProviderError[] }> {
+  async searchJourneys(input: SearchInput, providerId?: string): Promise<JourneyResult<Journey>> {
     const providers = this.select(providerId);
     const settled = await Promise.all(providers.map(async (provider) => {
       try {
@@ -39,11 +39,7 @@ export class SearchService {
         return { journeys: [], errors: [providerError(provider.id, error)] };
       }
     }));
-    return {
-      // Sort before MCP applies its limit so one provider cannot hide others.
-      journeys: settled.flatMap((result) => result.journeys).sort((left, right) => Date.parse(left.departure) - Date.parse(right.departure)),
-      errors: settled.flatMap((result) => result.errors),
-    };
+    return combineJourneys<Journey>(providers, settled);
   }
 
   private select(providerId?: string): readonly Provider[] {

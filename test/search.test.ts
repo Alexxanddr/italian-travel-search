@@ -42,6 +42,7 @@ test("keeps partial results when one provider is unavailable", async () => {
   };
 
   assert.deepEqual(await new SearchService([working, failing]).searchJourneys(input), {
+    coverage: [{ provider: "working", status: "success", count: 1 }, { provider: "failing", status: "error", count: 0 }],
     journeys: [journey],
     errors: [
       {
@@ -62,6 +63,7 @@ test("distinguishes no journeys from provider failure", async () => {
   };
 
   assert.deepEqual(await new SearchService([empty]).searchJourneys(input), {
+    coverage: [{ provider: "empty", status: "empty", count: 0 }],
     journeys: [],
     errors: [
       {

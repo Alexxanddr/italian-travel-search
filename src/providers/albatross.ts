@@ -1,5 +1,5 @@
 import { AppError, type Journey, type Location, type SearchInput } from "../domain.ts";
-import type { Provider } from "./provider.ts";
+import { observedJourneys, type Provider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
 import { responseJson } from "../upstream.ts";
@@ -173,8 +173,10 @@ export class AlbatrossProvider implements Provider {
     const key = `${url}:${JSON.stringify(passengers)}`;
     const cached = this.journeysCache.get(key);
     if (cached !== undefined) return cached;
+    const payload = await this.getJson(url, { method: "POST", body: JSON.stringify(passengers) });
+    const observedAt = new Date().toISOString();
     const journeys = parseAlbatrossJourneys(
-      await this.getJson(url, { method: "POST", body: JSON.stringify(passengers) }),
+      payload,
       this.id,
       origin,
       destination,
@@ -182,8 +184,9 @@ export class AlbatrossProvider implements Provider {
       // Stop labels are optional metadata; failure must not erase priced journeys.
       await this.stops().catch(() => new Map<string, Stop>()),
     ).filter(journey => romeDay(journey.departure) === input.date);
-    this.journeysCache.set(key, journeys);
-    return journeys;
+    const observed = observedJourneys(journeys, observedAt);
+    this.journeysCache.set(key, observed);
+    return observed;
   }
 
   private async localities(): Promise<Locality[]> {

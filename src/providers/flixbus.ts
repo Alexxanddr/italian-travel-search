@@ -1,5 +1,5 @@
 import { AppError, type Journey, type Location, type SearchInput } from "../domain.ts";
-import type { Provider } from "./provider.ts";
+import { observedJourneys, type Provider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
 import { responseJson } from "../upstream.ts";
@@ -122,8 +122,9 @@ export class FlixBusProvider implements Provider {
     const cached = this.journeysCache.get(url);
     if (cached !== undefined) return cached;
     const journeys = parseFlixBusJourneys(await this.getJson(url), input, origin, destination);
-    this.journeysCache.set(url, journeys);
-    return journeys;
+    const observed = observedJourneys(journeys);
+    this.journeysCache.set(url, observed);
+    return observed;
   }
 
   private async cities(query: string): Promise<City[]> {

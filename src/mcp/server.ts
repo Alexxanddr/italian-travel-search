@@ -39,6 +39,7 @@ const errorCodeSchema = z.enum([
   "LIVE_STATUS_UNAVAILABLE",
   "TRAIN_NOT_FOUND",
 ]);
+const coverageSchema = z.array(z.object({ provider: z.string(), status: z.enum(["success", "empty", "error"]), count: z.number().int().nonnegative() })).optional();
 const providerErrorSchema = z.object({ provider: z.string(), code: errorCodeSchema, message: z.string() });
 const locationSchema = z.object({
   provider: z.string(),
@@ -51,7 +52,7 @@ const locationSchema = z.object({
 });
 const journeySchema = z.object({
   provider: z.string(),
-  tripId: z.string(),
+  tripId: z.string(), observedAt: z.string().optional(), priceBasis: z.literal("unknown").optional(),
   origin: z.object({ id: z.string(), name: z.string(), city: z.string().optional(), address: z.string().optional() }),
   destination: z.object({ id: z.string(), name: z.string(), city: z.string().optional(), address: z.string().optional() }),
   departure: z.string(),
@@ -186,7 +187,7 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
       offset: z.number().int().min(0).default(0).describe("Result offset; add limit while truncated is true"),
       limit: z.number().int().min(1).max(maximumResultLimit).default(defaultResultLimit),
     }),
-    outputSchema: z.object({ searchId: z.string().optional(), createdAt: z.string().optional(), expiresAt: z.string().optional(),
+    outputSchema: z.object({ coverage: coverageSchema, searchId: z.string().optional(), createdAt: z.string().optional(), expiresAt: z.string().optional(),
       journeys: z.array(journeySchema),
       errors: z.array(providerErrorSchema),
       total: z.number().int().nonnegative(),
@@ -222,7 +223,7 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
     title: "Search Italian train journeys",
     description: "TRAINS ONLY. Requires origin, destination, and date. When the user states passenger counts, always pass adults and children explicitly. Each price is the total for those passengers; never infer discounts or convert it to a per-person price. For stable pagination start with snapshot:true; continue using only searchId, offset and limit.",
     inputSchema: z.object({ snapshot: z.boolean().default(false), searchId: z.string().optional(), origin: z.string().optional(), destination: z.string().optional(), date: z.string().optional().describe("Today or a future date in Europe/Rome, in YYYY-MM-DD format"), adults: z.number().int().min(1).max(9).optional().describe("Number of adult passengers; pass explicitly when stated by the user"), children: z.number().int().min(0).max(9).optional().describe("Number of child passengers; pass explicitly when stated by the user, including zero"), provider: z.enum(["trenitalia", "italo"]).optional(), offset: z.number().int().min(0).default(0).describe("Result offset; paginate by adding the previous limit when truncated is true"), limit: z.number().int().min(1).max(maximumResultLimit).default(defaultResultLimit) }),
-    outputSchema: z.object({ searchId: z.string().optional(), createdAt: z.string().optional(), expiresAt: z.string().optional(), journeys: z.array(railJourneySchema), errors: z.array(providerErrorSchema), total: z.number().int().nonnegative(), truncated: z.boolean() }), annotations,
+    outputSchema: z.object({ coverage: coverageSchema, searchId: z.string().optional(), createdAt: z.string().optional(), expiresAt: z.string().optional(), journeys: z.array(railJourneySchema), errors: z.array(providerErrorSchema), total: z.number().int().nonnegative(), truncated: z.boolean() }), annotations,
   }, async ({ origin, destination, date, adults, children, provider, offset, limit, snapshot, searchId }) => {
     try {
       consumeSearch();

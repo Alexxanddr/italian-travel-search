@@ -124,11 +124,11 @@ test("returns HTTP 503 for a failed live rail search and 200 for successful empt
   const request = () => new Request(`http://localhost/train-journeys?origin=Roma&destination=Paola&date=${date}`);
   const failed = await app(request());
   assert.equal(failed.status, 503);
-  assert.deepEqual(await failed.json(), { journeys: [], errors: [{ provider: "italo", code: "PROVIDER_UNAVAILABLE", message: "Rail provider request failed" }] });
+  assert.deepEqual(await failed.json(), { coverage: [{ provider: "italo", status: "error", count: 0 }], journeys: [], errors: [{ provider: "italo", code: "PROVIDER_UNAVAILABLE", message: "Rail provider request failed" }] });
   failing = false;
   const empty = await app(request());
   assert.equal(empty.status, 200);
-  assert.deepEqual(await empty.json(), { journeys: [], errors: [{ provider: "italo", code: "NO_JOURNEYS", message: "No train journeys found" }] });
+  assert.deepEqual(await empty.json(), { coverage: [{ provider: "italo", status: "empty", count: 0 }], journeys: [], errors: [{ provider: "italo", code: "NO_JOURNEYS", message: "No train journeys found" }] });
 });
 
 test("pins HTTP bus results, preserves legacy responses and reports expired snapshots", async () => {

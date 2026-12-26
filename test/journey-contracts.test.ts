@@ -95,3 +95,17 @@ for (const id of Object.keys(operators(null)) as Array<keyof ReturnType<typeof o
     }
   });
 }
+
+test("preserves the original bus observation on cache hits and updates it only at TTL", async context => {
+  const now = Date.parse("2027-01-14T10:00:00Z");
+  context.mock.timers.enable({ apis: ["Date"], now });
+  const { salemi, federico, marinobus, itabus, flixbus } = operators(15);
+  for (const [advance, age] of [[0, 0], [59_000, 0], [1_000, 60_000]] as const) {
+    context.mock.timers.tick(advance);
+    for (const source of [salemi, federico, marinobus, itabus, flixbus]) {
+      const [journey] = await source.searchJourneys(input);
+      assert.equal(journey?.observedAt, new Date(now + age).toISOString());
+      assert.equal(journey?.priceBasis, "unknown");
+    }
+  }
+});

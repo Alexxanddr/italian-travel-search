@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { AppError, type ProviderError } from "./domain.ts";
+import { AppError, type JourneyResult as Result } from "./domain.ts";
 import { TtlCache } from "./cache.ts";
 
-type Result<T> = { journeys: T[]; errors: ProviderError[] };
 export type PageOptions = { snapshot?: boolean; searchId?: string; offset: number; limit: number; hasQuery: boolean };
 
 export class SearchSnapshots {
@@ -31,5 +30,5 @@ export class SearchSnapshots {
 }
 
 function page<T>(result: Result<T>, offset: number, limit: number) {
-  return { journeys: result.journeys.slice(offset, offset + limit), errors: result.errors, total: result.journeys.length, truncated: result.journeys.length > offset + limit };
+  return { ...result, journeys: result.journeys.slice(offset, offset + limit), errors: result.errors, total: result.journeys.length, truncated: result.journeys.length > offset + limit };
 }

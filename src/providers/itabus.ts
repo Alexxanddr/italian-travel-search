@@ -1,5 +1,5 @@
 import { AppError, type Journey, type Location, type SearchInput } from "../domain.ts";
-import type { Provider } from "./provider.ts";
+import { observedJourneys, type Provider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
 import { responseJson } from "../upstream.ts";
@@ -235,8 +235,9 @@ export class ItabusProvider implements Provider {
     if (journeys.some(journey => !origins.has(journey.origin.id) || !destinations.has(journey.destination.id))) {
       throw new AppError("INCOMPATIBLE_RESPONSE", "Itabus journey does not match the requested stops", 502);
     }
-    this.journeysCache.set(url, journeys);
-    return journeys;
+    const observed = observedJourneys(journeys);
+    this.journeysCache.set(url, observed);
+    return observed;
   }
 
   private async stations(): Promise<Station[]> {

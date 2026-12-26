@@ -43,6 +43,8 @@ export type Location = {
 export type Journey = {
   provider: string;
   tripId: string;
+  observedAt?: string;
+  priceBasis?: "unknown";
   origin: { id: string; name: string; city?: string; address?: string };
   destination: { id: string; name: string; city?: string; address?: string };
   departure: string;
@@ -67,6 +69,23 @@ export type ProviderError = {
   code: RailErrorCode;
   message: string;
 };
+
+export type Coverage = { provider: string; status: "success" | "empty" | "error"; count: number };
+export type JourneyResult<T> = { journeys: T[]; errors: ProviderError[]; coverage?: Coverage[] };
+
+export function combineJourneys<T extends Journey | RailJourney>(
+  providers: readonly { id: string }[], results: JourneyResult<T>[],
+): JourneyResult<T> {
+  return {
+    journeys: results.flatMap(result => result.journeys).sort((a, b) => Date.parse(a.departure) - Date.parse(b.departure)),
+    errors: results.flatMap(result => result.errors),
+    coverage: results.map(({ journeys, errors }, index) => ({
+      provider: providers[index]!.id,
+      status: errors.some(error => error.code !== "NO_JOURNEYS") ? "error" : journeys.length ? "success" : "empty",
+      count: journeys.length,
+    })),
+  };
+}
 
 export type DataSource = {
   source: string;

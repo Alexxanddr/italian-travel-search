@@ -178,7 +178,7 @@ test("returns rail prices and official search links through MCP structured outpu
   assert.equal(first?.price.amount, 34.9);
   assert.equal(first?.bookingUrl, "https://biglietti.italotreno.com/it/booking/ricerca");
   const nextPage = await client.callTool({ name: "search_train_journeys", arguments: { origin: "Roma Termini", destination: "Milano Centrale", date: futureDate, provider: "italo", offset: 1, limit: 1 } });
-  assert.deepEqual((nextPage.structuredContent as { journeys: unknown[]; total: number; truncated: boolean }), { journeys: [], errors: [], total: 1, truncated: false });
+  assert.deepEqual((nextPage.structuredContent as { journeys: unknown[]; total: number; truncated: boolean }), { coverage: [{ provider: "italo", status: "success", count: 1 }], journeys: [], errors: [], total: 1, truncated: false });
 });
 
 test("returns explicit live rail failures without scheduled fallback through MCP", async (context) => {
@@ -186,7 +186,7 @@ test("returns explicit live rail failures without scheduled fallback through MCP
   const { client, server } = await connect([], [new LiveRailProvider(quote)]);
   context.after(async () => { await client.close(); await server.close(); });
   const result = await client.callTool({ name: "search_train_journeys", arguments: { origin: "Roma Termini", destination: "Paola", date: futureDate } });
-  assert.deepEqual(result.structuredContent, { journeys: [], errors: [{ provider: "italo", code: "QUOTE_UNAVAILABLE", message: "Italo unavailable" }], total: 0, truncated: false });
+  assert.deepEqual(result.structuredContent, { coverage: [{ provider: "italo", status: "error", count: 0 }], journeys: [], errors: [{ provider: "italo", code: "QUOTE_UNAVAILABLE", message: "Italo unavailable" }], total: 0, truncated: false });
 });
 
 test("shares immutable train snapshots across stateless MCP exchanges and HTTP", async (context) => {
@@ -279,7 +279,7 @@ test("supports the location-to-journey flow with structured output and a manual 
   });
 
   assert.equal(result.isError, undefined);
-  assert.deepEqual(result.structuredContent, { journeys: [journey], errors: [], total: 1, truncated: false });
+  assert.deepEqual(result.structuredContent, { coverage: [{ provider: "working", status: "success", count: 1 }], journeys: [journey], errors: [], total: 1, truncated: false });
   assert.match(result.content[0]?.type === "text" ? result.content[0].text : "", /Continue on working.*https:\/\/booking\.example/);
   assert.deepEqual(calls, { locations: 1, journeys: 1 });
 });
@@ -397,4 +397,29 @@ test("aligns HTTP and MCP cancellation, unknown status and trimmed service dates
     const result = await client.callTool({ name: "get_train_status", arguments: args });
     assert.equal(result.isError, true);
   }
+});
+
+test("freezes full provider coverage across MCP and HTTP pages, including empty and failed operators", async context => {
+  const sources = [50, 1, 0, -1].map((count): Provider => ({
+    id: String(count), status: "available", searchLocations: async () => [],
+    searchJourneys: async () => {
+      if (count < 0) throw new Error("offline");
+      return Array.from({ length: count }, (_, i) => ({ ...journey, tripId: String(i), provider: String(count) }));
+    },
+  }));
+  const snapshots = new SearchSnapshots();
+  const app = createApp(sources, [], [], snapshots);
+  const mcp = createMcpApp({ providers: sources, railProviders: [], snapshots });
+  const client = new Client({ name: "coverage", version: "1" });
+  context.after(async () => { await client.close(); await mcp.close(); });
+  await client.connect(new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), { fetch: (url, init) => mcp.fetch(new Request(url, init)) }));
+  const result = await client.callTool({ name: "search_journeys", arguments: { origin: "Roma", destination: "Milano", date: futureDate, snapshot: true } });
+  const first = result.structuredContent as { searchId: string; coverage: unknown; total: number };
+  assert.equal(first.total, 51);
+  assert.deepEqual(first.coverage, [
+    { provider: "50", status: "success", count: 50 }, { provider: "1", status: "success", count: 1 },
+    { provider: "0", status: "empty", count: 0 }, { provider: "-1", status: "error", count: 0 },
+  ]);
+  const next = await app(new Request("http://localhost/journeys?offset=50&searchId=" + first.searchId));
+  assert.deepEqual((await next.json() as typeof first).coverage, first.coverage);
 });

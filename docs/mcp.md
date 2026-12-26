@@ -84,6 +84,10 @@ Train status text leads with cancellation when confirmed. An explicit false valu
 
 ## Results and errors
 
+Journey tools expose the same optional [coverage and observation fields](api.md#coverage-and-observation-time)
+on every page. Count providers using `coverage`, including those with no
+journeys on the displayed page. Bus passenger price basis is unknown.
+
 ### Immutable journey snapshots
 
 For exhaustive bus or train searches, call `search_journeys` or

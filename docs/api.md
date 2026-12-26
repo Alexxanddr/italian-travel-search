@@ -44,6 +44,20 @@ uses `AMBIGUOUS_LOCATION`, `COVERAGE_UNAVAILABLE`, `QUOTE_UNAVAILABLE`,
 MCP exposes the same services through `/mcp`; see [MCP interface](mcp.md) for
 tool names, pagination, and structured output.
 
+## Coverage and observation time
+
+Journey responses include a `coverage` entry for each queried provider.
+Each entry names the `provider`, its `status` (`success`, `empty` or `error`)
+and the full result `count` before pagination. Every snapshot page carries
+the same coverage and provider errors. Clients can still read older responses
+without these fields.
+
+Built-in bus providers set `observedAt` on each journey before caching and
+report `priceBasis: "unknown"`. Do not multiply a fare by the passenger count.
+A newer snapshot `createdAt` does not refresh the original observation.
+Train prices retain their own `observedAt` and cover the requested passengers
+subject to any excluded transfers.
+
 ## Stable journey pagination (bus and train)
 
 The existing `/journeys` and `/train-journeys` requests remain unchanged:
