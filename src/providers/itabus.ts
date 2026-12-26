@@ -194,7 +194,8 @@ export class ItabusProvider implements Provider {
   }
 
   async searchLocations(query: string, signal?: AbortSignal): Promise<Location[]> {
-    return (await this.stations(signal)).filter((station) => matches(station, query));
+    return (await this.stations(signal)).filter((station) => matches(station, query))
+      .map(({ parent: _parent, synonyms: _synonyms, ...location }) => location);
   }
 
   async searchJourneys(input: SearchInput, signal?: AbortSignal): Promise<Journey[]> {

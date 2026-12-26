@@ -200,7 +200,7 @@ npm run mcp
 npm run check
 ```
 
-`npm run check` runs the complete offline test suite, TypeScript type checking, and the configured lint check. To add an operator, follow [Adding a provider](docs/adding-provider.md); do not infer a new integration from HTML alone or copy credentials into fixtures.
+`npm run check` runs backend offline tests, TypeScript checking and compilation. `npm run lint` is a compatibility alias for TypeScript checking without pretty output. `npm run check:all` also runs frontend, proxy and browser tests. To add an operator, follow [Adding a provider](docs/adding-provider.md); do not infer a new integration from HTML alone or copy credentials into fixtures.
 
 ## Deployment
 

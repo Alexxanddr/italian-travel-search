@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping improve Italian Bus Search.
+Thank you for helping improve Italian Travel Search.
 
 ## Before opening a change
 

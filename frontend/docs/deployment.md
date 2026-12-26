@@ -12,14 +12,14 @@ docker run --rm -p 127.0.0.1:3000:3000 italian-travel-search:local
 | URL | Purpose |
 |---|---|
 | `http://127.0.0.1:3000/` | Dark Binario frontend |
-| `http://127.0.0.1:3000/api/providers` | Browser HTTP API (six search/discovery aliases) |
+| `http://127.0.0.1:3000/api/providers` | Browser HTTP API (seven aliases, six used by Binario) |
 | `http://127.0.0.1:3000/providers` | Existing HTTP route, unchanged |
 | `http://127.0.0.1:3000/health` | Existing liveness endpoint |
 | `http://127.0.0.1:3000/mcp` | Existing MCP Streamable HTTP endpoint |
 
 The final image runs `node dist/index.js` as the `node` user. HOST defaults to `0.0.0.0` inside the container and PORT remains 3000. Only compiled backend output, production backend dependencies and `frontend/dist` are copied into the runtime. Frontend dependencies, source, tests, local overrides, private evidence and browser traces are excluded. The common `.dockerignore` excludes nested sensitive/local files from the build context.
 
-Frontend requests use relative `/api/*` URLs. The Node wrapper maps exactly six browser search/discovery routes to the existing API handler, preserving client identity, parameters, rate limiting and snapshots. `/api/mcp` is not exposed as an alias. Existing root HTTP paths and `/mcp` remain on the same listener for compatibility. HTML is served with no-cache; generated JavaScript/CSS use immutable caching. Static responses carry same-origin CSP, nosniff and no-referrer headers. Unknown paths are not rewritten to the application, and source/maps/environment files are not served.
+Frontend requests use relative `/api/*` URLs. The Node wrapper maps seven GET routes (six for search and discovery plus `/api/train-status`) to the existing API handler, preserving client identity, parameters, rate limiting and snapshots. `/api/mcp` is not exposed as an alias. Existing root HTTP paths and `/mcp` remain on the same listener for compatibility. HTML is served with no-cache; generated JavaScript/CSS use immutable caching. Static responses carry same-origin CSP, nosniff and no-referrer headers. Unknown paths are not rewritten to the application, and source/maps/environment files are not served.
 
 No API_ORIGIN, API_RESOLVER or MCPHub key is required in the image. API_ORIGIN in ignored `frontend/.env.local` applies only to Vite development/preview. Existing HOST/PORT settings and backend health checks remain applicable. No database, Redis, volume, customer authentication or booking process was added.
 

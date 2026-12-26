@@ -57,7 +57,7 @@
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "type-check": "tsc --noEmit",
     "lint": "tsc --noEmit --pretty false",
-    "check": "npm run test && npm run type-check && npm run lint && npm run build",
+    "check": "npm run test && npm run type-check && npm run build",
     "prepack": "npm run check",
     "web:dev": "npm --prefix frontend run dev",
     "web:build": "npm --prefix frontend run build",

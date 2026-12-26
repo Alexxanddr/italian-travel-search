@@ -38,6 +38,9 @@ body:
         - salemi
         - federico
         - marinobus
+        - flixbus
+        - trenitalia
+        - italo
   - type: textarea
     id: environment
     attributes:

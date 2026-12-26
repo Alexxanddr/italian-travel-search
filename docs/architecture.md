@@ -89,8 +89,8 @@ interface Provider {
   readonly id: string;
   readonly status: ProviderStatus;
   readonly statusReason?: string;
-  searchLocations(query: string): Promise<Location[]>;
-  searchJourneys(input: SearchInput): Promise<Journey[]>;
+  searchLocations(query: string, signal?: AbortSignal): Promise<Location[]>;
+  searchJourneys(input: SearchInput, signal?: AbortSignal): Promise<Journey[]>;
 }
 ```
 
@@ -191,4 +191,4 @@ Production-hardening implications are documented in [operations.md](operations.m
 
 ## Web frontend
 
-`frontend/` is part of this repository and has its own npm manifest/lockfile. Root `web:*`, `build:all` and `check:all` scripts coordinate it with the existing backend toolchain. Its contracts module is a type-only re-export of `src/domain.ts`; no provider, session or MCP implementation is bundled into the browser. Vite proxies API calls in development. In the combined image, `src/web.ts` serves built static assets and maps six `/api/*` aliases to the same HTTP handler, rate limiter and provider instances. Static files do not consume the API rate budget. See the [frontend architecture](../frontend/docs/architecture.md). The existing root Dockerfile includes the built UI alongside the compiled API/MCP server; one Node process listens on port 3000. The npm export stays API/MCP-focused and does not include frontend assets/tooling.
+`frontend/` is part of this repository and has its own npm manifest/lockfile. Root `web:*`, `build:all` and `check:all` scripts coordinate it with the existing backend toolchain. The browser also imports pure station name matching. Its contracts module is a type-only re-export of `src/domain.ts`; no provider, session or MCP implementation is bundled into the browser. Vite proxies API calls in development. In the combined image, `src/web.ts` serves built static assets and maps seven `/api/*` aliases (six used by Binario plus `/api/train-status`) to the same HTTP handler, rate limiter and provider instances. Static files do not consume the API rate budget. See the [frontend architecture](../frontend/docs/architecture.md). The existing root Dockerfile includes the built UI alongside the compiled API/MCP server; one Node process listens on port 3000. The npm export stays API/MCP-focused and does not include frontend assets/tooling.

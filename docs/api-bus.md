@@ -1,5 +1,7 @@
 # Bus HTTP API
 
+Replace `YYYY-MM-DD` in requests with a real service date. Journey searches accept today or a later date in `Europe/Rome`.
+
 ## Supported providers
 
 | ID | Operator | Data |
@@ -79,13 +81,13 @@ provider fails, the route returns `503` with provider-scoped errors.
 Provider-specific example:
 
 ```sh
-curl 'http://127.0.0.1:3000/journeys?origin=Roma&destination=Milano&date=2026-11-15&adults=1&children=0&provider=marinobus'
+curl 'http://127.0.0.1:3000/journeys?origin=Roma&destination=Milano&date=YYYY-MM-DD&adults=1&children=0&provider=marinobus'
 ```
 
 Aggregate example:
 
 ```sh
-curl 'http://127.0.0.1:3000/journeys?origin=Roma&destination=Milano&date=2026-11-15&adults=1&children=0'
+curl 'http://127.0.0.1:3000/journeys?origin=Roma&destination=Milano&date=YYYY-MM-DD&adults=1&children=0'
 ```
 
 ```json

@@ -5,6 +5,7 @@ import { pipeline } from "node:stream/promises";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 
 import { AppError } from "./domain.ts";
+import { browserRoutes } from "./browser-routes.ts";
 import { createWebHandler } from "./web.ts";
 import { createDefaultProviders } from "./providers/default.ts";
 import type { Provider } from "./providers/provider.ts";
@@ -20,7 +21,7 @@ import { TrenitaliaLiveProvider } from "./rail/trenitalia-live.ts";
 import { createBusMcpServer, type BusMcpDependencies } from "./mcp/server.ts";
 
 type Handler = (request: Request, clientId?: string) => Promise<Response>;
-const loggedRoutes = new Set(["/mcp", "/providers", "/train-providers", "/locations", "/journeys", "/train-locations", "/train-journeys", "/train-status", "/station-board"]);
+const loggedRoutes = new Set(["/mcp", ...browserRoutes, "/station-board"]);
 
 export function createApp(providers: readonly Provider[] = createDefaultProviders(), railProviders?: readonly RailProvider[], railLiveProviders: readonly RailLiveProvider[] = [new TrenitaliaLiveProvider(), new ItaloLiveProvider()], snapshots = new SearchSnapshots()): Handler {
   const service = new SearchService(providers);
@@ -56,7 +57,8 @@ export function createServer(dependencies: BusMcpDependencies = {}) {
         : await app(webRequest, request.socket.remoteAddress);
       if (response.destroyed) { await result.body?.cancel(); return; }
       await sendWebResponse(response, result);
-      const path = new URL(webRequest.url).pathname;
+      const pathname = new URL(webRequest.url).pathname;
+      const path = pathname.startsWith("/api/") && browserRoutes.has(pathname.slice(4)) ? pathname.slice(4) : pathname;
       if (path !== "/health") console.error(JSON.stringify({ event: "http_request", method: request.method, route: loggedRoutes.has(path) ? path : "unknown", status: result.status, durationMs: Date.now() - started }));
     } catch {
       if (!response.destroyed && !response.headersSent) response.writeHead(500).end("Internal server error");

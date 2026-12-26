@@ -1,5 +1,7 @@
 # Train HTTP API
 
+Replace `YYYY-MM-DD` in requests with a real service date. Journey searches accept today or a later date in `Europe/Rome`.
+
 ## Sources and price behavior
 
 The train API uses Trenitalia and Italo live booking APIs for station catalogs,
@@ -134,11 +136,11 @@ qualifiers distinguish physical stations. Ambiguous names require a station ID. 
 | `provider` | no | both | `trenitalia` or `italo` |
 
 ```sh
-curl 'http://127.0.0.1:3000/train-journeys?origin=Roma%20Termini&destination=Milano%20Centrale&date=2026-11-15&adults=1&children=0'
+curl 'http://127.0.0.1:3000/train-journeys?origin=Roma%20Termini&destination=Milano%20Centrale&date=YYYY-MM-DD&adults=1&children=0'
 ```
 
 ```sh
-curl 'http://127.0.0.1:3000/train-journeys?origin=ROMA%20TERMINI&destination=COSENZA&date=2026-10-30&adults=1&children=0&provider=trenitalia'
+curl 'http://127.0.0.1:3000/train-journeys?origin=ROMA%20TERMINI&destination=COSENZA&date=YYYY-MM-DD&adults=1&children=0&provider=trenitalia'
 ```
 
 Abbreviated response (the real `legs` array contains every leg):
@@ -248,7 +250,7 @@ Absent `includedInPrice` means unreported, not true or false.
 | `origin` | yes | Trenitalia service-origin name/`S...` code (or a journey-leg origin when the date has one matching record), or Italo station code |
 
 ```sh
-curl 'http://127.0.0.1:3000/train-status?provider=trenitalia&trainNumber=9516&serviceDate=2026-11-15&origin=Roma%20Termini'
+curl 'http://127.0.0.1:3000/train-status?provider=trenitalia&trainNumber=9516&serviceDate=YYYY-MM-DD&origin=Roma%20Termini'
 ```
 
 ```json

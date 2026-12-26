@@ -43,3 +43,17 @@ test('only the seven Node GET aliases reach the development and preview API targ
     } finally { await server.close(); }
   }
 });
+
+test('Node logs normalized browser routes without query strings or arbitrary paths', async context => {
+  const { createServer } = await import('../../dist/app.js');
+  const log = context.mock.method(console, 'error', () => {});
+  const server = createServer({ providers: [], railProviders: [], railLiveProviders: [] }).listen(0, '127.0.0.1');
+  context.after(() => server.close());
+  await once(server, 'listening');
+  const base = 'http://127.0.0.1:' + server.address().port;
+  await (await fetch(base + '/api/providers?query=private')).text();
+  await (await fetch(base + '/private-path')).text();
+  const lines = log.mock.calls.map(call => call.arguments[0]);
+  assert.deepEqual(lines.map(line => JSON.parse(line).route), ['/providers', 'unknown']);
+  assert.doesNotMatch(lines.join(''), /private/);
+});

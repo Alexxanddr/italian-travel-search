@@ -106,7 +106,7 @@ Use the `errors` array for provider-level diagnosis. The application intentional
 
 ## Logging and observability
 
-The HTTP process logs its listening address and non-health request completion events to stderr (`method`, route path, status, duration in milliseconds). Query strings, headers, bodies, credentials and upstream exception text are omitted. MCP protocol failures emit a fixed safe diagnostic. There are no metrics, tracing, remote health probes or persistent audit storage.
+The HTTP process logs its listening address and non-health request completion events to stderr (`method`, route path, status, duration in milliseconds). Browser aliases use the corresponding direct route name. Unknown paths are logged as `unknown`. Query strings, headers, bodies, credentials and upstream exception text are omitted. MCP protocol failures emit a fixed safe diagnostic. There are no metrics, tracing, remote health probes or persistent audit storage.
 
 For an internet-facing deployment, add observability at a trusted reverse proxy first. Avoid logging full query strings if future parameters could contain customer data.
 

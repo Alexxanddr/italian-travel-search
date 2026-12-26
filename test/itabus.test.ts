@@ -66,7 +66,8 @@ test("searches live locations and journeys through an injected HTTP client", asy
   };
   const provider = new ItabusProvider(fetcher);
 
-  assert.equal((await provider.searchLocations("Roma"))[0]?.source, "live");
+  const locations = await provider.searchLocations("Roma");
+  assert.deepEqual(locations[1], { id: "ROM1", provider: "itabus", name: "Roma (Tiburtina Terminal Bus)", source: "live", city: "Roma" });
   const input = {
     origin: "Roma",
     destination: "Milano",

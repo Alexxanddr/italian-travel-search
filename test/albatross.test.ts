@@ -54,7 +54,7 @@ test("searches Albatross localities and journeys with the anonymous protocol", a
   };
   const provider = new FedericoProvider(fetcher);
 
-  assert.equal((await provider.searchLocations("rom"))[0]?.id, "ROM");
+  assert.deepEqual((await provider.searchLocations("rom"))[0], { id: "ROM", provider: "federico", name: "Roma", city: "Roma", source: "live" });
   const input = { origin: "Roma", destination: "Reggio Calabria", date: "2026-11-10", adults: 2, children: 1 };
   const journey = (await provider.searchJourneys(input))[0];
   assert.equal(journey?.price?.amount, 37.5);

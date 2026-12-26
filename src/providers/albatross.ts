@@ -149,7 +149,8 @@ export class AlbatrossProvider implements Provider {
   }
 
   async searchLocations(query: string, signal?: AbortSignal): Promise<Location[]> {
-    return (await this.localities(signal)).filter((locality) => matches(locality, query, true));
+    return (await this.localities(signal)).filter((locality) => matches(locality, query, true))
+      .map(({ names: _names, ...location }) => location);
   }
 
   async searchJourneys(input: SearchInput, signal?: AbortSignal): Promise<Journey[]> {

@@ -1,5 +1,7 @@
 # HTTP API
 
+Replace `YYYY-MM-DD` in requests with a real service date. Journey searches accept today or a later date in `Europe/Rome`.
+
 The read-only HTTP API is split by transport mode:
 
 - [Bus API](api-bus.md) — providers, stop resolution, journeys, prices, and booking links.
@@ -76,7 +78,7 @@ first request, with the normal origin, destination, date and passenger fields.
 New snapshots must start at offset zero.
 
 ```sh
-curl 'http://127.0.0.1:3000/train-journeys?origin=Roma%20Termini&destination=Paola&date=2026-11-15&snapshot=true&limit=10'
+curl 'http://127.0.0.1:3000/train-journeys?origin=Roma%20Termini&destination=Paola&date=YYYY-MM-DD&snapshot=true&limit=10'
 # Copy searchId from the first response; omit the original query parameters:
 curl 'http://127.0.0.1:3000/train-journeys?searchId=UUID-FROM-FIRST-RESPONSE&offset=10&limit=10'
 ```
