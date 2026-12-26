@@ -180,3 +180,26 @@ test("HTTP accepts today's bus and rail date without shifting it or calling prov
   }
   assert.deepEqual(received, Array(4).fill("2026-11-05"));
 });
+
+test("never runs a fresh search on a malformed or mixed continuation", async () => {
+  let calls = 0;
+  const app = createApp([{ ...provider, searchJourneys: async () => { calls++; return []; } }], [{
+    id: "italo", searchLocations: async () => [], searchJourneys: async () => { calls++; return []; },
+  }], []);
+  const date = new Date(Date.now() + 86400000 * 30).toISOString().slice(0, 10);
+  const uuid = "00000000-0000-0000-0000-000000000000";
+  for (const path of ["journeys", "train-journeys"]) {
+    for (const id of ["", "%20", "invalid", uuid]) {
+      const result = await app(new Request(`http://localhost/${path}?searchId=${id}&origin=Roma&destination=Milano&date=${date}`));
+      assert.equal(result.status, 400);
+    }
+    for (const extra of ["snapshot=true", "searchId=", "other=1"]) {
+      assert.equal((await app(new Request(`http://localhost/${path}?searchId=${uuid}&${extra}`))).status, 400);
+    }
+  }
+  assert.equal(calls, 0);
+  const legacy = await app(new Request(`http://localhost/journeys?snapshot=false&origin=Roma&destination=Milano&date=${date}`));
+  const result = await legacy.json() as { total: number; searchId?: string };
+  assert.equal(result.total, 0);
+  assert.equal(result.searchId, undefined);
+});

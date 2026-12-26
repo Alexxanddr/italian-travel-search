@@ -113,13 +113,20 @@ async function route(request: Request, service: SearchService, railService: Rail
     return json(result.locations.length === 0 && result.errors.length > 0 ? 503 : 200, result);
   }
   if ((url.pathname === "/journeys" || url.pathname === "/train-journeys") && (url.searchParams.has("snapshot") || url.searchParams.has("searchId"))) {
-    const snapshot = optional(url, "snapshot");
+    const searchId = url.searchParams.get("searchId") ?? undefined;
+    if (searchId !== undefined) {
+      const keys = [...url.searchParams.keys()];
+      if (keys.some(key => !["searchId", "limit", "offset"].includes(key)) || new Set(keys).size !== keys.length) {
+        throw new AppError("INVALID_INPUT", "Use searchId with offset and limit only", 400);
+      }
+    }
+    const snapshot = url.searchParams.get("snapshot") ?? undefined;
     if (snapshot !== undefined && snapshot !== "true" && snapshot !== "false") throw new AppError("INVALID_INPUT", "snapshot must be true or false", 400);
     const rail = url.pathname === "/train-journeys";
     const result = await snapshots.page<import("./domain.ts").Journey | import("./domain.ts").RailJourney>(rail ? "train" : "bus", () => {
       const input = validateSearchInput({ origin: optional(url, "origin"), destination: optional(url, "destination"), date: optional(url, "date"), adults: optional(url, "adults"), children: optional(url, "children") });
       return rail ? railService.searchJourneys(input, optional(url, "provider")) : service.searchJourneys(input, optional(url, "provider"));
-    }, { snapshot: snapshot === "true", searchId: optional(url, "searchId"), offset: Number(optional(url, "offset") ?? 0), limit: Number(optional(url, "limit") ?? 50), hasQuery: ["origin", "destination", "date", "adults", "children", "provider"].some((key) => url.searchParams.has(key)) });
+    }, { snapshot: snapshot === "true", searchId, offset: Number(optional(url, "offset") ?? 0), limit: Number(optional(url, "limit") ?? 50), hasQuery: ["origin", "destination", "date", "adults", "children", "provider"].some((key) => url.searchParams.has(key)) });
     return json(result.total === 0 && result.errors.some(({ code }) => code !== "NO_JOURNEYS") ? 503 : 200, result);
   }
   if (url.pathname === "/journeys") {

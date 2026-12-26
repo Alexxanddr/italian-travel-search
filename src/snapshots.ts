@@ -13,7 +13,7 @@ export class SearchSnapshots {
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new AppError("INVALID_INPUT", "offset must be non-negative and limit must be between 1 and 50", 400);
     if (searchId !== undefined) {
       if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(searchId)) throw new AppError("INVALID_INPUT", "searchId must be a UUID", 400);
-      if (hasQuery) throw new AppError("INVALID_INPUT", "Use searchId with offset/limit only; start a new search to change query parameters", 400);
+      if (hasQuery || snapshot) throw new AppError("INVALID_INPUT", "Use searchId with offset/limit only; start a new search to change query parameters", 400);
       const stored = this.#cache.get(searchId);
       if (stored === undefined || stored.kind !== kind) throw new AppError("SEARCH_EXPIRED", "Search expired or unavailable; start a new search", 410);
       return { ...page(JSON.parse(stored.json) as Result<T>, offset, limit), searchId, createdAt: stored.createdAt, expiresAt: stored.expiresAt };

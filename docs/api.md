@@ -77,7 +77,10 @@ Snapshot responses include `journeys`, `errors`, `total`, `truncated`,
 truncated is false. Every page retains the original order, prices, nullable
 values and partial-provider errors; it performs no new upstream search.
 To obtain updated prices or retry failed providers, start a new snapshot.
-Do not mix searchId with origin/destination/date/passenger/provider fields.
+For continuations supply only a single `searchId` UUID, `offset` and `limit`.
+Blank, repeated or malformed identifiers and extra parameters return 400
+without starting a search. Explicit `snapshot=false` on a new search selects
+a limited page without persisting it. Omit both parameters for full results.
 IDs are bound to bus or train searches, but work across HTTP and MCP in the
 same process.
 
