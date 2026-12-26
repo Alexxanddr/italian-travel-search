@@ -26,7 +26,10 @@ The host owns the process lifetime. stdin and stdout carry MCP; diagnostics use 
 
 ## Outbound connectivity
 
-The process needs HTTPS access to the provider hosts configured in source code:
+The process needs outbound access to the following fixed hosts. All use HTTPS
+except ViaggiaTreno. Its HTTP status and board data lack transport integrity
+and confidentiality. Verify HTTPS compatibility in an authorized live check
+before changing that integration.
 
 - `app.itabus.it`
 - `global.api.flixbus.com`

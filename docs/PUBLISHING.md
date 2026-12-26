@@ -27,6 +27,19 @@ Use Semantic Versioning and tags of the form `vX.Y.Z`. Until `1.0.0`, document a
 5. Create the signed/annotated Git tag and release notes.
 6. Publish a GitHub Release whose tag exactly matches `v<package version>`. The `publish.yml` workflow validates, tests, publishes through npm Trusted Publishing, then publishes `server.json` to the official MCP Registry.
 
+## Verification gates
+
+The image and npm workflows call the local CI workflow for the same revision.
+Their publish jobs depend on successful backend, browser, proxy, packaging
+and audit checks. Only the publish jobs receive package write or OIDC
+permissions. Keep the existing image path filters and both target platforms.
+
+Before extracting the Linux AMD64 MCP publisher, the release job checks its
+SHA-256 against the digest pinned in `publish.yml`. When upgrading, compare
+the binary archive with the digest and checksum file from the
+[official release](https://github.com/modelcontextprotocol/registry/releases/tag/v1.8.4)
+and update the version and digest together.
+
 ## Trusted Publishing setup
 
 The repository includes `.github/workflows/publish.yml` using npm Trusted Publishing via GitHub Actions OIDC. Configure the package on npm under **Settings → Trusted Publisher → GitHub Actions**:

@@ -24,10 +24,11 @@ The application:
 
 - accepts unauthenticated GET requests;
 - exposes a local read-only MCP stdio process started by its host;
-- makes outbound HTTPS requests only to provider endpoints fixed in source code;
+- uses fixed provider endpoints over HTTPS except for the ViaggiaTreno status and board integration, which uses HTTP.
+- treats live status and board data as separate from booking data. ViaggiaTreno traffic may be observed or modified in transit. Do not send customer data. Restrict outbound access and disable that live adapter where authenticated transport is required.
 - keeps caches and rate-limit counters in memory;
 - returns normalized data and structured errors;
-- intentionally excludes login, booking, payment, and CAPTCHA flows.
+- excludes customer login, reservations, payment and CAPTCHA flows. Italo price lookup uses an anonymous session and a temporary planning resource with best-effort cleanup.
 
 Relevant reports include response-validation bypasses, sensitive-data exposure, unsafe changes to provider endpoint selection, denial-of-service paths, rate-limit defects, dependency vulnerabilities, and committed secrets.
 
