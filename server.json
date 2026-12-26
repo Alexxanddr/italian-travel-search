@@ -7,13 +7,13 @@
     "url": "https://github.com/Alexxanddr/italian-travel-search",
     "source": "github"
   },
-  "version": "0.3.8",
+  "version": "0.4.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "italian-travel-search",
-      "version": "0.3.8",
+      "version": "0.4.0",
       "transport": {
         "type": "stdio"
       }

@@ -1,6 +1,28 @@
 # Verification
 
-Implementation review: 2026-11-05.
+## 0.4.0 release candidate
+
+The local run used synthetic operators, two clean lockfile installations
+and Playwright Chromium with desktop and mobile emulation. Run
+`npm run check:all` at the repository root with Chromium installed.
+
+| Check | Result |
+|---|---|
+| Backend and frontend unit tests | 126 and 22 passed on Node 22.18, 24 and 26 |
+| Browser route and log integration | 2 passed against development, preview and compiled Node handlers |
+| Chromium development and production tests | 30 and 4 passed |
+| Layout checks | No horizontal overflow at 320, 390 or 1280 CSS pixels |
+| npm audits | No findings in either project, including development dependencies |
+
+The paged-results test uses a mutation observer to assert that each of 151
+cards is inserted once. In five local runs per revision with a single
+synthetic operator delayed by 20 ms, the median time from the first browser
+request to the completion message fell from 182 ms on `cccca13` to 61 ms
+on the candidate. Card insertions dropped from 602 to 151 and removals from
+451 to zero. Timing depends on the machine and synthetic response. CI checks
+the number of insertions and focus retention without a wall-clock threshold.
+
+## Historical verification from 2026-11-05
 
 | Check | Result |
 |---|---|

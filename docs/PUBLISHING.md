@@ -22,10 +22,14 @@ Use Semantic Versioning and tags of the form `vX.Y.Z`. Until `1.0.0`, document a
 
 1. Verify npm account, package ownership, and public repository URL.
 2. Verify package metadata and installation examples.
-3. Update `CHANGELOG.md` and the package version.
-4. Run `npm run check` and `node scripts/verify-package.mjs`; the latter checks real npm pack-list output for private notes, fixtures, source data and credentials.
+3. Check that the version is unused on npm and in the MCP Registry. Update `CHANGELOG.md`, `package.json`, `package-lock.json` and both versions in `server.json`.
+4. Run `npm run check:all`, both npm audits and `node scripts/verify-package.mjs`. Verify the metadata, executable paths and private-file exclusions. Install the output of `npm pack` in an empty directory and check that both CLI names report the release version and list all eight read-only tools over stdio.
 5. Create the signed/annotated Git tag and release notes.
 6. Publish a GitHub Release whose tag exactly matches `v<package version>`. The `publish.yml` workflow validates, tests, publishes through npm Trusted Publishing, then publishes `server.json` to the official MCP Registry.
+
+Record the last working image digest and npm version before rollout. To
+roll back, redeploy that digest and pin client installations to the previous
+npm version. Use a new version for a corrected release.
 
 ## Verification gates
 

@@ -2,7 +2,15 @@
 
 All notable changes will be documented here. Releases follow Semantic Versioning.
 
-## Unreleased
+## 0.4.0 (unreleased)
+
+- Check journey endpoints, connection order and the departure day in Europe/Rome before caching results. Italo itineraries without verifiable endpoints are rejected.
+- Validate monetary values and passenger fares, prefer available Itabus offers, preserve live cancellation states and flag excluded transfers. Unavailable, incomplete or expired options no longer drive recommendations.
+- Add optional provider coverage, observation times and bus price basis to HTTP and MCP results. Preserve these across snapshots and distinguish empty, partial and exhausted pages in MCP text.
+- Reject malformed HTTP snapshot continuations with 400 before looking up providers. Distinguish upstream timeouts, oversized bodies and incompatible responses.
+- Share concurrent provider lookups, stop work on disconnection and retain best-effort cleanup of anonymous Italo sessions.
+- Preserve filters and focus during fragment navigation, honor retry windows and update results incrementally. Improve keyboard navigation, small screens and feedback about incomplete results.
+- Align browser route handling across Vite and Node. Gate both release workflows on CI, verify the registry publisher archive and update development dependencies.
 
 - Publish the unified frontend/API/MCP container as one multiarch image for linux/amd64 and linux/arm64.
 - Add the dark Binario frontend with a unified city/date search, bus/train views, progressive provider results, stable snapshot pagination, filters and official booking links.
