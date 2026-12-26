@@ -1,6 +1,7 @@
 import { AppError, type Journey, type Location, type SearchInput } from "../domain.ts";
 import type { Provider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
+import { romeDay } from "../time.ts";
 import { responseJson } from "../upstream.ts";
 import { euroFare } from "../fares.ts";
 
@@ -8,7 +9,6 @@ const apiBaseUrl = "https://global.api.flixbus.com";
 const timeoutMs = 5_000;
 const locationCacheMs = 60 * 60_000;
 const journeyCacheMs = 60_000;
-const romeDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" });
 
 type Fetcher = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 type RecordValue = Record<string, unknown>;
@@ -61,7 +61,7 @@ export function parseFlixBusJourneys(payload: unknown, input: SearchInput, origi
       if (!Number.isFinite(departureTimestamp) || !Number.isFinite(arrivalTimestamp) || arrivalTimestamp < departureTimestamp) {
         throw new AppError("INCOMPATIBLE_RESPONSE", "FlixBus journey timestamps are invalid", 502);
       }
-      const localDay = romeDay.format(new Date(departureTimestamp));
+      const localDay = romeDay(departureTime);
       if (localDay !== input.date) continue;
       const duration = record(result.duration, "duration");
       const durationMinutes = Number(duration.hours) * 60 + Number(duration.minutes ?? 0);

@@ -169,3 +169,12 @@ test("preserves an overnight official connection and its waiting time", async ()
   assert.equal(journey.durationMinutes, 280);
   assert.equal(journey.changes, 1);
 });
+
+test("filters local Italo departures and rejects ambiguous or missing local hours", async () => {
+  assert.deepEqual(await provider().source.searchQuotes({ ...input, date: "2027-01-14" }), []);
+  for (const date of ["2027-03-28", "2027-10-31"]) {
+    const data = fixture();
+    data.trips[0].travelSolutions[0].journeys[0].segments[0].std = date + "T02:30:00";
+    await assert.rejects(provider(data).source.searchQuotes({ ...input, date }), { code: "INCOMPATIBLE_RESPONSE" });
+  }
+});

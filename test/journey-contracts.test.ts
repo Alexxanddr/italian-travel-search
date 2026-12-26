@@ -10,8 +10,8 @@ import { TrenitaliaQuoteProvider } from "../src/rail/trenitalia-quote.ts";
 const input = { origin: "Roma", destination: "Milano", date: "2027-01-15", adults: 1, children: 0 };
 
 // The same single-passenger trip in each booking protocol.
-function operators(amount: unknown, currency: unknown = "EUR") {
-  const departure = "2027-01-15T08:00:00+01:00", arrival = "2027-01-15T09:00:00+01:00";
+function operators(amount: unknown, currency: unknown = "EUR", departure = "2027-01-15T08:00:00+01:00") {
+  const arrival = new Date(Date.parse(departure) + 3_600_000).toISOString();
   const origin = { code: "ROM", name: "Roma" }, destination = { code: "MIL", name: "Milano" };
   const albatross: typeof fetch = async request => {
     if (String(request).includes("/locations/")) return Response.json([
@@ -51,7 +51,7 @@ function operators(amount: unknown, currency: unknown = "EUR") {
       if (url.endsWith("stations/list")) return Response.json({ ROM: origin, MIL: destination });
       if (url.endsWith("/booking")) return Response.json({ operationId: "operation", pollAfter: 0 });
       return Response.json({ trips: [{ direction: "forward", travelSolutions: [{ journeys: [{ serviceProvider: "ITALO", segments: [{
-        departureStation: "ROM", arrivalStation: "MIL", trainNumber: "1000", std: departure.slice(0, 19), sta: arrival.slice(0, 19),
+        departureStation: "ROM", arrivalStation: "MIL", trainNumber: "1000", std: departure, sta: arrival,
         fares: [{ availableCount: 1, paxFares: [{ fullPaxDiscountPrice: amount, currency }] }],
       }] }] }] }] });
     })),
@@ -59,6 +59,26 @@ function operators(amount: unknown, currency: unknown = "EUR") {
 }
 
 for (const id of Object.keys(operators(null)) as Array<keyof ReturnType<typeof operators>>) {
+  test(id + " filters first departures by the Rome calendar and keeps overnight arrivals", async () => {
+    for (const [date, departure, count] of [
+      ["2027-01-15", "2027-01-14T22:59:59Z", 0],
+      ["2027-01-15", "2027-01-14T23:00:00Z", 1],
+      ["2027-01-15", "2027-01-15T22:30:00Z", 1],
+      ["2027-01-15", "2027-01-15T23:00:00Z", 0],
+      ["2027-03-28", "2027-03-28T01:00:00Z", 1],
+      ["2027-03-28", "2027-03-28T22:00:00Z", 0],
+      ["2027-10-31", "2027-10-30T22:00:00Z", 1],
+      ["2027-10-31", "2027-10-31T02:30:00+02:00", 1],
+      ["2027-10-31", "2027-10-31T02:30:00+01:00", 1],
+      ["2027-10-31", "2027-10-31T23:00:00Z", 0],
+    ] as const) {
+      const source = operators(5, "EUR", departure)[id];
+      const result = await source.searchJourneys({ ...input, date });
+      assert.equal(result.length, count, departure);
+      if (count) assert.equal(Date.parse(result[0]!.departure), Date.parse(departure));
+    }
+  });
+
   test(id + " distinguishes missing, zero, decimal and malformed fares", async () => {
     for (const amount of [false, true, " ", "", [], [3], {}, -1, "-1", "0x10", "1e2", "9".repeat(400)]) {
       await assert.rejects(operators(amount)[id].searchJourneys(input), { code: "INCOMPATIBLE_RESPONSE" }, JSON.stringify(amount));

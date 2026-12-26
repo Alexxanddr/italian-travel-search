@@ -1,6 +1,7 @@
 import { AppError, type Journey, type Location, type SearchInput } from "../domain.ts";
 import type { Provider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
+import { romeDay } from "../time.ts";
 import { responseJson } from "../upstream.ts";
 import { euroFare } from "../fares.ts";
 
@@ -180,7 +181,7 @@ export class AlbatrossProvider implements Provider {
       bookingSearchUrl(this.config.bookingUrl, origin, destination, input),
       // Stop labels are optional metadata; failure must not erase priced journeys.
       await this.stops().catch(() => new Map<string, Stop>()),
-    );
+    ).filter(journey => romeDay(journey.departure) === input.date);
     this.journeysCache.set(key, journeys);
     return journeys;
   }

@@ -1,6 +1,7 @@
 import { AppError, type Location, type RailSearchInput } from "../domain.ts";
 import type { RailQuote, RailQuoteProvider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
+import { romeDay } from "../time.ts";
 import { responseJson } from "../upstream.ts";
 import { fareAmount, fareCurrency } from "../fares.ts";
 
@@ -40,9 +41,9 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
       let nextDay = false;
       for (const entry of solutions) {
         const solution = object(object(entry).solution), id = optionalString(solution.id) ?? `${solution.departureTime}-${solution.arrivalTime}`;
-        const departure = requiredString(solution.departureTime);
-        if (departure.slice(0, 10) > input.date) { nextDay = true; continue; }
-        if (departure.slice(0, 10) < input.date) continue;
+        const departureDay = romeDay(requiredString(solution.departureTime));
+        if (departureDay > input.date) { nextDay = true; continue; }
+        if (departureDay < input.date) continue;
         if (seen.has(id)) continue;
         seen.add(id);
         const status = optionalString(solution.status), price = optionalObject(solution.price);

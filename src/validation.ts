@@ -1,5 +1,7 @@
 import { AppError, type SearchInput } from "./domain.ts";
 
+import { romeDay } from "./time.ts";
+
 export const maximumResultLimit = 50;
 export const defaultResultLimit = maximumResultLimit;
 
@@ -17,7 +19,7 @@ export function validateSearchInput(input: {
   const date = requiredText(input.date, "date");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) invalidDate();
   const parsedDate = new Date(`${date}T00:00:00Z`);
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  const today = romeDay(now);
   if (Number.isNaN(parsedDate.valueOf()) || parsedDate.toISOString().slice(0, 10) !== date || date < today) invalidDate();
 
   return {

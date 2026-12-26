@@ -65,7 +65,10 @@ five seconds; Italo individual requests after eight seconds with a bounded
 responses, ambiguous stations, and cleanup behavior are mapped to the error
 codes documented in [HTTP API](api.md).
 
-Trenitalia pagination excludes departures after the requested day. If the
+Both operators filter the first departure by calendar day in `Europe/Rome`.
+Overnight arrivals and later legs remain valid. Explicit offsets identify
+the instant even during the autumn clock change. Ambiguous or nonexistent
+local times without an offset are rejected. If the Trenitalia
 100-result safety bound is reached, the quote fails explicitly with
 `QUOTE_UNAVAILABLE`; it is never presented as a complete live response.
 Italo supports direct single-segment services and the verified native booking
