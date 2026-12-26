@@ -18,7 +18,7 @@ booking observation, not a local dataset.
 
 Locations have `source: live`. Existing namespaced IDs remain accepted and
 can be reused directly in journey/board calls with the matching provider.
-Trenitalia autocomplete is capped at 50 matches; use precise station names.
+Trenitalia discovery and name resolution share up to 50 matches. Use precise station names.
 The `schedule` capability means journey times can be searched live.
 
 ## `GET /train-providers`
@@ -45,7 +45,7 @@ service routes. They require no customer account or API key in this deployment.
 
 | Capability | Method and endpoint | Session behavior |
 |---|---|---|
-| Trenitalia stations | `GET https://www.lefrecce.it/Channels.Website.BFF.WEB/website/locations/search?name=…&limit=10` | Anonymous |
+| Trenitalia stations | `GET https://www.lefrecce.it/Channels.Website.BFF.WEB/website/locations/search?name=…&limit=50` | Anonymous |
 | Trenitalia journeys/prices | `POST …/website/ticket/solutions` | Anonymous; pages of 10, offsets `0..90`, deduplicated by solution ID or the ordered train, stop and timestamp sequence when absent |
 | Trenitalia status | ViaggiaTreno `cercaNumeroTrenoTrenoAutocomplete/{number}` then `andamentoTreno/{originCode}/{number}/{epoch}` | Anonymous; candidate must match date and origin |
 | Trenitalia board | ViaggiaTreno `autocompletaStazione/{name}` then `arrivi` or `partenze` | Anonymous |

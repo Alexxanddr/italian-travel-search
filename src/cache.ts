@@ -22,3 +22,40 @@ export class TtlCache<T> {
     this.#entries.set(key, { expiresAt: now + this.#ttlMs, value });
   }
 }
+
+type Pending<T> = { controller: AbortController; promise: Promise<T>; subscribers: number };
+
+// Only overlap is shared. The caller still owns validation and successful-result caching.
+export class InFlight<T> {
+  readonly #pending = new Map<string, Pending<T>>();
+
+  async run(key: string, signal: AbortSignal | undefined, load: (shared: AbortSignal) => Promise<T>): Promise<T> {
+    signal?.throwIfAborted();
+    let pending = this.#pending.get(key);
+    if (!pending) {
+      const controller = new AbortController();
+      const promise = Promise.resolve().then(() => {
+        controller.signal.throwIfAborted();
+        return load(controller.signal);
+      }).finally(() => {
+        if (this.#pending.get(key)?.controller === controller) this.#pending.delete(key);
+      });
+      pending = { controller, promise, subscribers: 0 };
+      this.#pending.set(key, pending);
+    }
+    const job = pending;
+    job.subscribers++;
+    if (!signal) return job.promise;
+    return new Promise<T>((resolve, reject) => {
+      const cancel = () => {
+        if (--job.subscribers === 0) {
+          if (this.#pending.get(key) === job) this.#pending.delete(key);
+          job.controller.abort();
+        }
+        reject(signal.reason);
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      job.promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", cancel));
+    });
+  }
+}

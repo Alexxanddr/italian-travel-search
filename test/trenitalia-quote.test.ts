@@ -113,3 +113,19 @@ test("keeps simultaneous trains without IDs, deduplicates repeats and rejects ov
   solutions[0]!.solution.nodes.push({ ...solutions[0]!.solution.nodes[0]!, departureTime: "2026-11-10T09:45:00+01:00" });
   await assert.rejects(search(), { code: "INCOMPATIBLE_RESPONSE" });
 });
+
+test("reuses Trenitalia station discovery and shares only matching quote requests", async () => {
+  let lookups = 0, quotes = 0;
+  const provider = new TrenitaliaQuoteProvider(async request => {
+    if (String(request).includes("locations/search")) {
+      lookups++;
+      return Response.json([{ id: 1, name: "Roma Termini" }, { id: 2, name: "Milano Centrale" }]);
+    }
+    quotes++;
+    return Response.json({ solutions: [] });
+  });
+  await provider.searchLocations(input.origin);
+  await Promise.all([provider.searchQuotes(input), provider.searchQuotes(input), provider.searchQuotes({ ...input, adults: 2 })]);
+  assert.equal(lookups, 2);
+  assert.equal(quotes, 2);
+});

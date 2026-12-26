@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { AppError, type Location, type RailSearchInput } from "../domain.ts";
 import { offsetRomeDateTime } from "./time.ts";
 import type { RailQuote, RailQuoteProvider } from "./provider.ts";
-import { TtlCache } from "../cache.ts";
+import { InFlight, TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
 import { requestSignal, responseJson } from "../upstream.ts";
 import { euroFare, fareAmount } from "../fares.ts";
@@ -14,27 +14,37 @@ const api = "https://api-biglietti.italotreno.com/api/v1/";
 export class ItaloQuoteProvider implements RailQuoteProvider {
   readonly id = "italo" as const;
   readonly #fetch: typeof fetch;
+  readonly #quotes = new InFlight<RailQuote[]>();
+  readonly #catalog = new InFlight<Location[]>();
   readonly #cache = new TtlCache<RailQuote[]>(60_000);
   readonly #locations = new TtlCache<Location[]>(3_600_000);
   constructor(fetcher: typeof fetch = fetch) { this.#fetch = fetcher; }
 
   async searchLocations(query: string, signal?: AbortSignal): Promise<Location[]> {
-    const cached = this.#locations.get(query);
-    if (cached !== undefined) return cached;
-    const stations = object(await this.request(`${api}stations/list`, { signal, method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ culture: "it-IT" }) }));
+    const locations = this.#locations.get("stations") ?? await this.#catalog.run("stations", signal, shared => this.loadCatalog(shared));
     const needle = query.toLocaleLowerCase("it");
+    return locations.filter(location => [location.id, location.name].some(value => value.toLocaleLowerCase("it").includes(needle)));
+  }
+
+  private async loadCatalog(signal: AbortSignal): Promise<Location[]> {
+    const stations = object(await this.request(`${api}stations/list`, { signal, method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ culture: "it-IT" }) }));
+    const observedAt = new Date().toISOString();
     const locations = Object.entries(stations).flatMap(([id, raw]) => {
       const station = object(raw), name = requiredString(station.name);
-      return station.isDisabled === true || ![id, `IT::StopPlace:${id}`, name].some((value) => value.toLocaleLowerCase("it").includes(needle)) ? []
-        : [{ provider: this.id, id: `IT::StopPlace:${id}`, name, city: name, source: "live" as const, observedAt: new Date().toISOString() }];
+      return station.isDisabled === true ? []
+        : [{ provider: this.id, id: `IT::StopPlace:${id}`, name, city: name, source: "live" as const, observedAt }];
     });
-    this.#locations.set(query, locations);
+    this.#locations.set("stations", locations);
     return locations;
   }
 
   async searchQuotes(input: RailSearchInput, signal?: AbortSignal): Promise<RailQuote[]> {
     const key = JSON.stringify(input), cached = this.#cache.get(key);
     if (cached !== undefined) return cached;
+    return this.#quotes.run(key, signal, shared => this.loadQuotes(input, key, shared));
+  }
+
+  private async loadQuotes(input: RailSearchInput, key: string, signal: AbortSignal): Promise<RailQuote[]> {
     const workingId = randomBytes(12).toString("base64url").slice(0, 15);
     const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json", "X-BIG-working-session-id": workingId };
     let bookingId: string | undefined;

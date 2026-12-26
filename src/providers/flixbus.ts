@@ -1,6 +1,6 @@
 import { AppError, type Journey, type Location, type SearchInput } from "../domain.ts";
 import { observedJourneys, type Provider } from "./provider.ts";
-import { TtlCache } from "../cache.ts";
+import { InFlight, TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
 import { requestSignal, responseJson } from "../upstream.ts";
 import { euroFare } from "../fares.ts";
@@ -102,6 +102,7 @@ export class FlixBusProvider implements Provider {
   readonly id = "flixbus";
   readonly status = "available";
   readonly statusReason = "Authorized anonymous live integration with timeout and in-memory cache";
+  readonly #requests = new InFlight<unknown>();
   private readonly fetcher: Fetcher;
   private readonly citiesCache = new TtlCache<City[]>(locationCacheMs);
   private readonly journeysCache = new TtlCache<Journey[]>(journeyCacheMs);
@@ -146,6 +147,10 @@ export class FlixBusProvider implements Provider {
   }
 
   private async getJson(signal: AbortSignal | undefined, url: string): Promise<unknown> {
+    return this.#requests.run(url, signal, shared => this.fetchJson(shared, url));
+  }
+
+  private async fetchJson(signal: AbortSignal | undefined, url: string): Promise<unknown> {
     try {
       const response = await this.fetcher(url, { headers: { accept: "application/json", "user-agent": "italian-travel-search/0.1" }, signal: requestSignal(signal, timeoutMs) });
       if (response.status === 429) throw new AppError("RATE_LIMITED", "FlixBus rate limit exceeded", 429);

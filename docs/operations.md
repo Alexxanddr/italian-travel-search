@@ -59,6 +59,12 @@ Successful bus journeys and rail quote observations are cached for 60 seconds. L
 - have no manual invalidation interface;
 - do not cache failures.
 
+Overlapping calls to the same rail quote or bus request share work within
+one adapter instance. Different passenger requests remain separate. Cancelling
+a subscriber stops the shared request only after the last subscriber leaves.
+Anonymous Italo station discovery shares one catalog for an hour. Authenticated
+planning still loads stations within its own session.
+
 Keyed provider caches have a maximum of 128 entries each and evict expired or oldest entries. HTTP and MCP share the same provider adapters in the deployed process; stateless MCP exchanges do not reset caches.
 
 Multiple replicas can therefore produce more upstream traffic than one replica and may return data observed at slightly different times.

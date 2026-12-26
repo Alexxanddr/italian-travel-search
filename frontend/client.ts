@@ -64,24 +64,13 @@ export class Api {
 export async function runSearch(api: Api, query: Query, signal: AbortSignal, update: (states: ProviderState[]) => void): Promise<void> {
   const states: ProviderState[] = [];
   const modes: Mode[] = query.mode === 'both' ? ['bus', 'train'] : [query.mode];
-  await Promise.all(modes.map(async mode => {
-    try {
-      const providers = await api.providers(mode, signal);
-      if (!providers.length) throw new HttpError('COVERAGE_UNAVAILABLE');
-      for (const provider of providers) states.push({ mode, provider, status: 'queued', trips: [], errors: [] });
-    } catch (error) {
-      if (signal.aborted) return;
-      states.push({ mode, provider: mode === 'bus' ? 'Bus' : 'Treni', status: 'error', trips: [], errors: [{ provider: mode, code: error instanceof HttpError ? error.code as ProviderError['code'] : 'PROVIDER_UNAVAILABLE', message: 'Catalogo operatori non disponibile' }] });
-    }
-  }));
-  if (signal.aborted) return;
   const emit = () => { if (!signal.aborted) update([...states]); };
-  emit();
-  const queue = states.filter(s => s.status === 'queued');
-  const railLookups = queue.some(s => s.mode === 'train')
-    ? Promise.all([...new Set([query.origin.trim(), query.destination.trim()])].map(async value => ({ value, result: await api.locations('train', value, signal) }))).then(results => ({ results, error: undefined }), error => ({ results: [], error }))
-    : undefined;
-  await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+  const queue: ProviderState[] = [];
+  const workers: Promise<void>[] = [];
+  let active = 0;
+  const lookupStations = () => Promise.all([...new Set([query.origin.trim(), query.destination.trim()])].map(async value => ({ value, result: await api.locations('train', value, signal) }))).then(results => ({ results, error: undefined }), error => ({ results: [], error }));
+  let railLookups: ReturnType<typeof lookupStations> | undefined;
+  async function drain() {
     let state: ProviderState | undefined;
     while ((state = queue.shift())) {
       if (signal.aborted) return;
@@ -90,7 +79,7 @@ export async function runSearch(api: Api, query: Query, signal: AbortSignal, upd
       try {
         let origin = query.origin.trim(), destination = query.destination.trim();
         if (state.mode === 'train') {
-          const lookup = await railLookups!;
+          const lookup = await (railLookups ??= lookupStations());
           if (signal.aborted) return;
           if (lookup.error) throw lookup.error;
           const resolve = (value: string) => {
@@ -131,7 +120,29 @@ export async function runSearch(api: Api, query: Query, signal: AbortSignal, upd
         state.errors = [...state.errors, { provider: state.provider, code, message: 'Ricerca non completata' }]; emit();
       }
     }
+    active--;
+  }
+  await Promise.all(modes.map(async mode => {
+    try {
+      const providers = await api.providers(mode, signal);
+      if (!providers.length) throw new HttpError('COVERAGE_UNAVAILABLE');
+      if (signal.aborted) return;
+      for (const provider of providers) {
+        const state: ProviderState = { mode, provider, status: 'queued', trips: [], errors: [] };
+        states.push(state);
+        queue.push(state);
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      states.push({ mode, provider: mode === 'bus' ? 'Bus' : 'Treni', status: 'error', trips: [], errors: [{ provider: mode, code: error instanceof HttpError ? error.code as ProviderError['code'] : 'PROVIDER_UNAVAILABLE', message: 'Catalogo operatori non disponibile' }] });
+    }
+    emit();
+    for (let i = 0, count = Math.min(3 - active, queue.length); i < count; i++) {
+      active++;
+      workers.push(drain());
+    }
   }));
+  await Promise.all(workers);
 }
 export const errorMessage = (code: string) => ({
   NO_JOURNEYS: 'Nessun viaggio restituito per questa tratta e data.', UNKNOWN_LOCATION: 'Località non riconosciuta: usa un nome esatto dai suggerimenti.', AMBIGUOUS_LOCATION: 'Stazione ambigua: scegli una stazione precisa.',

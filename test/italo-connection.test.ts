@@ -180,3 +180,17 @@ test("filters local Italo departures and rejects ambiguous or missing local hour
     await assert.rejects(provider(data).source.searchQuotes({ ...input, date }), { code: "INCOMPATIBLE_RESPONSE" });
   }
 });
+
+test("shares one Italo planning session while a cancelled subscriber leaves the others intact", async () => {
+  const { source, calls } = provider();
+  const controller = new AbortController();
+  const cancelled = source.searchQuotes(input, controller.signal);
+  const a = source.searchQuotes(input), b = source.searchQuotes({ ...input });
+  controller.abort();
+  await assert.rejects(cancelled, { name: "AbortError" });
+  assert.equal((await a)[0]?.price?.amount, 22.6);
+  assert.deepEqual(await a, await b);
+  assert.equal(calls.length, 6);
+  await source.searchQuotes({ ...input, children: 1 });
+  assert.equal(calls.length, 12);
+});

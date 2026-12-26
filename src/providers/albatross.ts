@@ -1,6 +1,6 @@
 import { AppError, type Journey, type Location, type SearchInput } from "../domain.ts";
 import { observedJourneys, type Provider } from "./provider.ts";
-import { TtlCache } from "../cache.ts";
+import { InFlight, TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
 import { requestSignal, responseJson } from "../upstream.ts";
 import { euroFare } from "../fares.ts";
@@ -134,6 +134,7 @@ export class AlbatrossProvider implements Provider {
   readonly status = "available";
   readonly statusReason = "Authorized anonymous live integration with timeout and in-memory cache";
   private readonly config: ProviderConfig;
+  readonly #requests = new InFlight<unknown>();
   private readonly fetcher: Fetcher;
   private localitiesCache?: { expiresAt: number; value: Locality[] };
   private childFareCache?: { expiresAt: number; id: string };
@@ -249,6 +250,10 @@ export class AlbatrossProvider implements Provider {
   }
 
   private async getJson(signal: AbortSignal | undefined, url: string, init: RequestInit = {}): Promise<unknown> {
+    return this.#requests.run(JSON.stringify([url, init.method, init.body]), signal, shared => this.fetchJson(shared, url, init));
+  }
+
+  private async fetchJson(signal: AbortSignal | undefined, url: string, init: RequestInit = {}): Promise<unknown> {
     try {
       const response = await this.fetcher(url, {
         ...init,

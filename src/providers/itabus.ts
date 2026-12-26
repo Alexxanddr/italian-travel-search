@@ -1,6 +1,6 @@
 import { AppError, type Journey, type Location, type SearchInput } from "../domain.ts";
 import { observedJourneys, type Provider } from "./provider.ts";
-import { TtlCache } from "../cache.ts";
+import { InFlight, TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
 import { requestSignal, responseJson } from "../upstream.ts";
 import { fareAmount, fareCurrency } from "../fares.ts";
@@ -184,6 +184,7 @@ export class ItabusProvider implements Provider {
   readonly id = "itabus";
   readonly status = "available";
   readonly statusReason = "Authorized live integration with timeout and in-memory cache";
+  readonly #requests = new InFlight<unknown>();
   private readonly fetcher: Fetcher;
   private stationsCache?: { expiresAt: number; value: Station[] };
   private readonly journeysCache = new TtlCache<Journey[]>(journeyCacheMs);
@@ -251,6 +252,10 @@ export class ItabusProvider implements Provider {
   }
 
   private async getJson(signal: AbortSignal | undefined, url: string): Promise<unknown> {
+    return this.#requests.run(url, signal, shared => this.fetchJson(shared, url));
+  }
+
+  private async fetchJson(signal: AbortSignal | undefined, url: string): Promise<unknown> {
     try {
       const response = await this.fetcher(url, {
         headers: { accept: "application/json", "user-agent": "italian-travel-search/0.1" },

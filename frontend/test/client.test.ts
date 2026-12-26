@@ -141,3 +141,23 @@ test('rejects invalid bus observations and inconsistent provider coverage', asyn
     assert.equal(states[0]?.errors[0]?.code, 'INCOMPATIBLE_RESPONSE');
   }
 });
+
+test('a slow rail catalog does not delay a complete bus result', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let busReady = false;
+  const api = new Api(async input => {
+    const path = urlOf(input).pathname;
+    if (path.endsWith('train-providers')) await gate;
+    if (path.endsWith('providers')) return json({ providers: [{ id: path.includes('train') ? 'trenitalia' : 'itabus' }] });
+    return json(page([path.includes('train') ? train() : bus()]));
+  });
+  const pending = runSearch(api, query, new AbortController().signal, states => {
+    if (states.some(state => state.provider === 'itabus' && state.status === 'complete')) busReady = true;
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const beforeRelease = busReady;
+  release();
+  await pending;
+  assert.equal(beforeRelease, true);
+});

@@ -2,7 +2,7 @@ import { validateQuote } from "./booking.ts";
 import { stationMatches, stationSearchTerm } from "../station-names.ts";
 import { AppError, type Location, type RailSearchInput } from "../domain.ts";
 import type { RailQuote, RailQuoteProvider } from "./provider.ts";
-import { TtlCache } from "../cache.ts";
+import { InFlight, TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
 import { requestSignal, responseJson } from "../upstream.ts";
 import { fareAmount, fareCurrency } from "../fares.ts";
@@ -12,14 +12,21 @@ const base = "https://www.lefrecce.it/Channels.Website.BFF.WEB/website";
 export class TrenitaliaQuoteProvider implements RailQuoteProvider {
   readonly id = "trenitalia" as const;
   readonly #fetch: typeof fetch;
+  readonly #quotes = new InFlight<RailQuote[]>();
+  readonly #catalog = new InFlight<Location[]>();
   readonly #cache = new TtlCache<RailQuote[]>(60_000);
   readonly #locations = new TtlCache<Location[]>(3_600_000);
   constructor(fetcher: typeof fetch = fetch) { this.#fetch = fetcher; }
 
   async searchLocations(query: string, signal?: AbortSignal): Promise<Location[]> {
-    const cached = this.#locations.get(query);
+    const term = stationSearchTerm(query);
+    const cached = this.#locations.get(term);
     if (cached !== undefined) return cached;
-    const locations = array(await this.request(signal, `/locations/search?${new URLSearchParams({ name: stationSearchTerm(query), limit: "50" })}`)).map((raw) => {
+    return this.#catalog.run(term, signal, shared => this.loadLocations(term, shared));
+  }
+
+  private async loadLocations(query: string, signal: AbortSignal): Promise<Location[]> {
+    const locations = array(await this.request(signal, `/locations/search?${new URLSearchParams({ name: query, limit: "50" })}`)).map((raw) => {
       const row = object(raw), name = requiredString(row.name);
       if (typeof row.id !== "number" || !Number.isSafeInteger(row.id)) throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid Trenitalia station ID", 502);
       return { provider: this.id, id: `IT::StopPlace:otherTRENITALIA:${row.id}`, name, city: name, source: "live" as const, observedAt: new Date().toISOString() };
@@ -31,6 +38,10 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
   async searchQuotes(input: RailSearchInput, signal?: AbortSignal): Promise<RailQuote[]> {
     const key = JSON.stringify(input), cached = this.#cache.get(key);
     if (cached !== undefined) return cached;
+    return this.#quotes.run(key, signal, shared => this.loadQuotes(input, key, shared));
+  }
+
+  private async loadQuotes(input: RailSearchInput, key: string, signal: AbortSignal): Promise<RailQuote[]> {
     const [origin, destination] = await Promise.all([this.location(signal, input.origin), this.location(signal, input.destination)]);
     const quotes: RailQuote[] = [], seen = new Set<string>(), observedAt = new Date().toISOString();
     for (let offset = 0; offset < 100; offset += 10) {
@@ -93,10 +104,9 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
   private async location(signal: AbortSignal | undefined, name: string): Promise<number> {
     const embedded = /^IT::StopPlace:(?:otherTRENITALIA:)?(\d+)$/.exec(name)?.[1];
     if (embedded !== undefined && Number.isSafeInteger(Number(embedded))) return Number(embedded);
-    const data = array(await this.request(signal, `/locations/search?${new URLSearchParams({ name: stationSearchTerm(name), limit: "10" })}`));
-    const matches = stationMatches(data.map(object).map(row => ({ id: row.id, name: requiredString(row.name) })), name);
-    if (matches.length !== 1 || typeof matches[0]?.id !== "number") throw new AppError(matches.length > 1 ? "AMBIGUOUS_LOCATION" : "UNKNOWN_LOCATION", `Trenitalia location ${name} was not resolved exactly`, 400);
-    return matches[0].id;
+    const matches = stationMatches(await this.searchLocations(name, signal), name);
+    if (matches.length !== 1) throw new AppError(matches.length > 1 ? "AMBIGUOUS_LOCATION" : "UNKNOWN_LOCATION", "Trenitalia location was not resolved exactly", 400);
+    return Number(matches[0]!.id.split(":").at(-1));
   }
 
   private async request(signal: AbortSignal | undefined, path: string, body?: object): Promise<unknown> {

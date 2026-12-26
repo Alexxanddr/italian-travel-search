@@ -133,3 +133,15 @@ test("cleans up an issued Italo session when the login body is malformed", async
   await assert.rejects(source.searchQuotes(input), { code: "INCOMPATIBLE_RESPONSE" });
   assert.equal(cleaned, true);
 });
+
+test("shares one validated anonymous catalog across distinct Italo station queries", async () => {
+  let calls = 0;
+  const source = new ItaloQuoteProvider(async () => {
+    calls++;
+    return Response.json({ RMT: { name: "Roma Termini" }, MC_: { name: "Milano Centrale" } });
+  });
+  const result = await Promise.all(["Rom", "Mil", "Roma"].map(q => source.searchLocations(q)));
+  assert.deepEqual(result.map(list => list[0]?.name), ["Roma Termini", "Milano Centrale", "Roma Termini"]);
+  await source.searchLocations("Centrale");
+  assert.equal(calls, 1);
+});
