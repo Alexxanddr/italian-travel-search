@@ -33,7 +33,7 @@ export class Api {
     if (response.status === 429) {
       const retry = response.headers.get('retry-after');
       const seconds = retry && /^\d+$/.test(retry) ? Number(retry) : retry ? (Date.parse(retry) - Date.now()) / 1000 : 60;
-      this.blockedUntil = Date.now() + Math.max(1, Number.isFinite(seconds) ? seconds : 60) * 1000;
+      this.blockedUntil = Math.max(this.blockedUntil, Date.now() + Math.max(1, Number.isFinite(seconds) ? seconds : 60) * 1000);
       throw new HttpError('RATE_LIMITED');
     }
     const data: unknown = await response.json();

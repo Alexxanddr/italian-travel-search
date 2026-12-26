@@ -1,5 +1,13 @@
 import { AppError } from "./domain.ts";
 
+export class RateLimitError extends AppError {
+  readonly retryAfter: number;
+  constructor(remainingMs: number) {
+    super("RATE_LIMITED", "Rate limit exceeded", 429);
+    this.retryAfter = Math.ceil(remainingMs / 1000);
+  }
+}
+
 export function createRateLimiter(maximum = 60, windowMs = 60_000): (clientId: string) => void {
   const requests = new Map<string, { count: number; resetAt: number }>();
   let nextCleanup = 0;
@@ -15,6 +23,6 @@ export function createRateLimiter(maximum = 60, windowMs = 60_000): (clientId: s
       return;
     }
     current.count += 1;
-    if (current.count > maximum) throw new AppError("RATE_LIMITED", "Rate limit exceeded", 429);
+    if (current.count > maximum) throw new RateLimitError(current.resetAt - now);
   };
 }

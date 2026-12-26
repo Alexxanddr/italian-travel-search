@@ -231,3 +231,27 @@ test('fragment navigation preserves filters, details and focus without API reque
   await expect(page.locator('.trip details[open]')).toHaveCount(1);
   expect(requests).toHaveLength(count);
 });
+
+test('Back during cooldown restores the query and refresh waits for the real window', async ({ page }) => {
+  const requests = await mock(page);
+  await page.goto(share({ mode: 'bus' }));
+  await expect(page.locator('.trip')).toHaveCount(1);
+  await page.route(url => url.pathname === '/api/providers', route => route.fulfill({ status: 429, headers: { 'Retry-After': '4' }, json: { error: { code: 'RATE_LIMITED' } } }), { times: 1 });
+  await page.locator('#origin').fill('Venezia');
+  await page.getByRole('button', { name: 'Cerca', exact: true }).click();
+  await expect(page.locator('#restart')).toBeDisabled();
+  await page.goBack();
+  await expect(page.locator('#origin')).toHaveValue('Roma');
+  await expect(page.locator('#search-summary')).toContainText('Roma');
+  await expect(page.locator('.trip')).toHaveCount(0);
+  await expect(page.locator('#restart')).toBeDisabled();
+  const before = requests.length;
+  await page.clock.fastForward(5000);
+  await expect(page.locator('#restart')).toBeEnabled();
+  await expect(page.locator('#search-status')).toContainText('Ricerca sospesa');
+  await expect(page.locator('#comparison')).toBeHidden({ timeout: 1000 });
+  expect(requests).toHaveLength(before);
+  await page.locator('#restart').click();
+  await expect(page.locator('.trip')).toHaveCount(1);
+  expect(requests.at(-1)?.searchParams.get('origin')).toBe('Roma');
+});

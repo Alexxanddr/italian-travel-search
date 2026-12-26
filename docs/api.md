@@ -10,6 +10,10 @@ Both APIs return JSON and use ISO 8601 timestamps. Unknown routes return
 identifier in each process-local minute. `GET /health` returns
 `{"status":"ok"}` without contacting any provider.
 
+A local HTTP 429 includes `Retry-After` in seconds until the client's window
+resets. A provider returning `RATE_LIMITED` inside a journey response does
+not block other providers.
+
 `/health` is exempt from the request limit. Input text is trimmed and limited
 to 200 characters. Search dates can be today or later in `Europe/Rome`,
 independently of the host timezone. Past and invalid calendar dates are rejected.

@@ -70,12 +70,17 @@ test("lists train providers and configured price/live capabilities separately fr
   assert.deepEqual(((await (await app(new Request("http://localhost/providers"))).json()) as { providers: Array<{ id: string }> }).providers.map(({ id }) => id), ["itabus"]);
 });
 
-test("rate limits a client after 60 requests per minute", async () => {
+test("rate limits a client after 60 requests per minute", async context => {
+  context.mock.timers.enable({ apis: ["Date"], now: 0 });
   const app = createApp([provider]);
   for (let request = 0; request < 60; request += 1) {
     assert.equal((await app(new Request("http://localhost/providers"), "client")).status, 200);
   }
+  context.mock.timers.tick(59_000);
   const response = await app(new Request("http://localhost/providers"), "client");
+  assert.equal(response.headers.get("retry-after"), "1");
+  context.mock.timers.tick(1000);
+  assert.equal((await app(new Request("http://localhost/providers"), "client")).status, 200);
   assert.equal(response.status, 429);
   assert.deepEqual(await response.json(), {
     error: { code: "RATE_LIMITED", message: "Rate limit exceeded" },

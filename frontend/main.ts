@@ -121,8 +121,9 @@ function renderTrip(trip: Trip): string {
     }).join('')}</ol>` : '<p>Il servizio non fornisce il dettaglio delle tratte bus né il numero di cambi.</p>'}<p>${escape(provenance)}</p>${train?.price?.fareName ? `<p>Tariffa comunicata: ${escape(train.price.fareName)}${train.price.travelClass ? ` · ${escape(train.price.travelClass)}` : ''}</p>` : ''}${'fare' in data && data.fare ? `<p>Tariffa comunicata: ${escape(data.fare)}</p>` : ''}<p>Partenza: ${day(data.departure)}. Tutti gli orari sono in Europe/Rome.</p><p>Prezzo e disponibilità possono cambiare. Conferma passeggeri, importi e condizioni sul sito ufficiale.</p></div></details></article>`;
 }
 function renderComparison() {
+  // A filter reset or clock tick must not reopen a suspended search.
+  if ($('#comparison').hidden) return;
   const all = trips(), filtered = filterTrips(all, readFilters()), complete = coverageComplete();
-  $('#comparison').hidden = false;
   $('#result-count').textContent = `${filtered.length} ${filtered.length === 1 ? 'soluzione visibile' : 'soluzioni visibili'}`;
   $('#sort-note').textContent = `${complete ? 'Ordinamento su tutti i risultati restituiti.' : 'Confronto parziale: filtri e ordinamento valgono solo sui risultati caricati.'}${$<HTMLSelectElement>('#sort').value === 'price' ? ' Totali treno ordinati per valuta e importo. Bus, prezzi mancanti e trasferimenti esclusi seguono senza classifica di prezzo.' : ''}`;
   const open = new Set([...document.querySelectorAll<HTMLDetailsElement>('details[data-trip][open]')].map(e => e.dataset.trip));
@@ -138,6 +139,7 @@ function renderComparison() {
 }
 function render() {
   if (!active) return;
+  $('#comparison').hidden = false;
   const all = trips(), total = states.reduce((n,s) => n + (s.total ?? 0), 0), knownTotals = states.filter(s => s.total !== undefined).length;
   const status = running ? 'Ricerca in corso' : coverageComplete() ? 'Ricerca completata' : 'Ricerca incompleta';
   $('#search-status').textContent = `${status}. ${all.length} risultati caricati su ${total}${knownTotals < states.length ? ' noti; altri totali non ancora disponibili' : ''}.`;
@@ -164,11 +166,12 @@ function updateRateLimit() {
 async function search(query: Query, push: boolean) {
   $('#form-error').textContent = '';
   if (!validQuery(query) || !Number.isInteger(query.adults) || query.adults < 1 || query.adults > 9 || !Number.isInteger(query.children) || query.children < 0 || query.children > 9) { $('#form-error').textContent = 'Inserisci località precise, una data valida da oggi in poi e da 1 a 9 adulti, da 0 a 9 bambini.'; return; }
-  if (Date.now() < api.blockedUntil) { updateRateLimit(); return; }
+  const blocked = Date.now() < api.blockedUntil;
+  if (blocked && push) { updateRateLimit(); return; }
   if (running && active && queryString(query) === queryString(active)) return;
   controller?.abort(); const current = ++generation; controller = new AbortController();
   lookups.forEach(l => l.cancel()); lookupController.abort(); lookupController = new AbortController(); lookupCache.clear();
-  active = { ...query }; states = []; running = true;
+  active = { ...query }; states = []; running = !blocked;
   if (push) history.pushState(null, '', `?${queryString(query)}`);
   $('#initial-state').hidden = true;
   $('#operator-filters').innerHTML = '<legend>Operatori</legend>';
@@ -176,6 +179,13 @@ async function search(query: Query, push: boolean) {
   const route = `${query.origin} → ${query.destination}`;
   const summary = $('#search-summary'); summary.hidden = false;
   summary.innerHTML = `<div><strong>${escape(route)}</strong><span>${day(query.date)} · adulti ${query.adults}, bambini ${query.children} · sola andata</span></div><button type="button" id="restart" class="text-button">Aggiorna ricerca</button>`;
+  if (blocked) {
+    $('#comparison').hidden = true;
+    for (const id of ['trip-list', 'coverage', 'suggestions']) $(`#${id}`).replaceChildren();
+    $('#search-status').textContent = 'Ricerca sospesa. Aggiorna la ricerca al termine dell’attesa.';
+    updateRateLimit();
+    return;
+  }
   render(); $('#results').focus({ preventScroll: true });
   await runSearch(api, query, controller.signal, next => { if (generation === current) { states = next; render(); updateRateLimit(); } });
   if (generation === current) { running = false; render(); updateRateLimit(); if (location.hash) focusFragment(); }

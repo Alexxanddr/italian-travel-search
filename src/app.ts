@@ -8,7 +8,7 @@ import { AppError } from "./domain.ts";
 import { createWebHandler } from "./web.ts";
 import { createDefaultProviders } from "./providers/default.ts";
 import type { Provider } from "./providers/provider.ts";
-import { createRateLimiter } from "./rate-limit.ts";
+import { createRateLimiter, RateLimitError } from "./rate-limit.ts";
 import { SearchSnapshots } from "./snapshots.ts";
 import { SearchService } from "./search.ts";
 import { validateLocationQuery, validateSearchInput, validateServiceDate } from "./validation.ts";
@@ -34,7 +34,9 @@ export function createApp(providers: readonly Provider[] = createDefaultProvider
       const appError = error instanceof AppError
         ? error
         : new AppError("PROVIDER_UNAVAILABLE", "Unexpected server error", 500);
-      return json(appError.status, { error: { code: appError.code, message: appError.message } });
+      const response = json(appError.status, { error: { code: appError.code, message: appError.message } });
+      if (appError instanceof RateLimitError) response.headers.set("Retry-After", String(appError.retryAfter));
+      return response;
     }
   };
 }
