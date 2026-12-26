@@ -239,11 +239,12 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
   }, async ({ provider, trainNumber, serviceDate, origin }) => {
     try {
       consumeSearch();
-      validateServiceDate(serviceDate);
+      const date = validateServiceDate(serviceDate);
       const adapter = railLiveProviders.find(({ id }) => id === provider);
       if (adapter === undefined) throw new AppError("LIVE_STATUS_UNAVAILABLE", `${provider} live status is disabled pending verified protocol and authorization`, 503);
-      const output = await adapter.getTrainStatus({ trainNumber: validateLocationQuery(trainNumber), serviceDate, origin: validateLocationQuery(origin) });
-      return toolResult(output, `${provider} ${trainNumber}: ${output.freshness}${output.delayMinutes === undefined ? "" : `, ${output.delayMinutes} min delay`}`);
+      const output = await adapter.getTrainStatus({ trainNumber: validateLocationQuery(trainNumber), serviceDate: date, origin: validateLocationQuery(origin) });
+      const status = output.cancelled === true ? "cancelled" : output.cancelled === false ? "not cancelled" : "cancellation unknown";
+      return toolResult(output, `${provider} ${trainNumber.trim()}: ${status}, ${output.freshness}${output.delayMinutes === undefined ? "" : `, ${output.delayMinutes} min delay`}`);
     } catch (error) { return toolError(error); }
   });
 
@@ -258,7 +259,8 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
       const adapter = railLiveProviders.find(({ id }) => id === provider);
       if (adapter === undefined) throw new AppError("LIVE_STATUS_UNAVAILABLE", `${provider} station boards are disabled pending verified protocol and authorization`, 503);
       const output = await adapter.getStationBoard({ stationId: validateLocationQuery(stationId), stationName: validateLocationQuery(stationName), direction });
-      return toolResult(output, `${output.station.name} ${direction}, observed ${output.observedAt}: ${output.services.length} services`);
+      const cancelled = output.services.filter(service => service.cancelled).map(service => service.trainNumber);
+      return toolResult(output, `${output.station.name} ${direction}, observed ${output.observedAt}: ${output.services.length} services${cancelled.length ? `, cancelled: ${cancelled.join(", ")}` : ""}`);
     } catch (error) { return toolError(error); }
   });
 

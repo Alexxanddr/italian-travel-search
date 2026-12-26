@@ -254,6 +254,10 @@ curl 'http://127.0.0.1:3000/train-status?provider=trenitalia&trainNumber=9516&se
 }
 ```
 
+A missing `cancelled` value means unknown. Both true and false are preserved
+on status and boards. A ViaggiaTreno status without a delay or a cancellation
+flag is incompatible. Service dates are trimmed on both transports.
+
 Italo status can be `date_unverified`: its upstream response does not prove
 that the returned instance belongs to the requested date.
 

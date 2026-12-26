@@ -371,3 +371,29 @@ test("MCP accepts today's bus and train searches unchanged, and rejects yesterda
   }
   assert.deepEqual(received, ["2026-11-05", "2026-11-05"]);
 });
+
+test("aligns HTTP and MCP cancellation, unknown status and trimmed service dates", async context => {
+  const { TrenitaliaLiveProvider } = await import("../src/rail/trenitalia-live.ts");
+  let data: object = {};
+  const provider = new TrenitaliaLiveProvider(async url => String(url).includes("cercaNumero")
+    ? new Response("9516 - ROMA|9516-S001-" + Date.parse("2027-01-15T00:00:00+01:00"))
+    : Response.json(data));
+  const app = createApp([], [], [provider]);
+  const { client, server } = await connect([], [], [provider]);
+  context.after(async () => { await client.close(); await server.close(); });
+  const args = { provider: "trenitalia", trainNumber: "9516", serviceDate: " 2027-01-15 ", origin: "ROMA" };
+  for (const cancelled of [true, false, undefined]) {
+    data = { ritardo: 3, cancellato: cancelled };
+    const response = await app(new Request("http://localhost/train-status?" + new URLSearchParams(args)));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json() as { cancelled?: boolean }).cancelled, cancelled);
+    const result = await client.callTool({ name: "get_train_status", arguments: args });
+    assert.notEqual(result.isError, true);
+    assert.equal((result.structuredContent as { cancelled?: boolean }).cancelled, cancelled);
+    assert.match(JSON.stringify(result.content), cancelled ? /cancelled.*current/ : cancelled === false ? /not cancelled/ : /cancellation unknown/);
+  }
+  for (data of [{}, { cancellato: "false" }, { ritardo: false }]) {
+    const result = await client.callTool({ name: "get_train_status", arguments: args });
+    assert.equal(result.isError, true);
+  }
+});

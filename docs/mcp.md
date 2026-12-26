@@ -80,6 +80,8 @@ interchange stations. HTTP/MCP snapshots preserve these fields.
 - `get_train_status` requires `provider`, `trainNumber`, `serviceDate`, and `origin`. For Trenitalia, the service-origin name or ViaggiaTreno `S...` code disambiguates multiple same-date records; when the date has exactly one record, an origin returned on a journey leg is also accepted. Italo responses remain standalone with `freshness: date_unverified`.
 - `get_station_board` requires `provider`, `stationId`, `stationName`, and `direction`. Both operators accept the IDs returned by `search_train_locations`; Trenitalia resolves a non-`S...` booking ID from the exact station name and Italo extracts its operator code from the returned namespaced station ID.
 
+Train status text leads with cancellation when confirmed. An explicit false value is preserved. An absent value means cancellation is unknown. Station board text identifies cancelled services.
+
 ## Results and errors
 
 ### Immutable journey snapshots

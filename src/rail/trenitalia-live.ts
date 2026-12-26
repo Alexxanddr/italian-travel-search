@@ -15,7 +15,9 @@ export class TrenitaliaLiveProvider implements RailLiveProvider {
     const candidate = dated.find((value) => origin.localeCompare(value.originCode, undefined, { sensitivity: "accent" }) === 0 || origin.localeCompare(value.originName, undefined, { sensitivity: "accent" }) === 0) ?? (dated.length === 1 ? dated[0] : undefined);
     if (candidate === undefined) throw new AppError("TRAIN_NOT_FOUND", `Trenitalia train ${trainNumber} was not found for ${serviceDate} and origin ${origin}`, 404);
     const data = object(await this.json(`andamentoTreno/${encodeURIComponent(candidate.originCode)}/${encodeURIComponent(trainNumber)}/${candidate.epoch}`));
-    return { observedAt: new Date().toISOString(), source: "Trenitalia ViaggiaTreno", freshness: "current", delayMinutes: optionalNumber(data.ritardo), cancelled: data.cancellato === true ? true : undefined };
+    const delayMinutes = optionalNumber(data.ritardo), cancelled = cancellation(data.cancellato);
+    if (delayMinutes === undefined && cancelled === undefined) throw new AppError("INCOMPATIBLE_RESPONSE", "Missing ViaggiaTreno status", 502);
+    return { observedAt: new Date().toISOString(), source: "Trenitalia ViaggiaTreno", freshness: "current", delayMinutes, cancelled };
   }
 
   async getStationBoard({ stationId, stationName, direction }: { stationId: string; stationName: string; direction: "arrivals" | "departures" }): Promise<StationBoard> {
@@ -25,7 +27,7 @@ export class TrenitaliaLiveProvider implements RailLiveProvider {
     return { provider: "trenitalia", station: { id: resolved, name: stationName }, direction, observedAt: new Date().toISOString(), source: "Trenitalia ViaggiaTreno", services: data.map((entry) => {
       const row = object(entry), time = optionalNumber(direction === "arrivals" ? row.orarioArrivo : row.orarioPartenza);
       if (time === undefined) throw new AppError("INCOMPATIBLE_RESPONSE", "Missing ViaggiaTreno board time", 502);
-      return { trainNumber: requiredString(row.numeroTreno), scheduledTime: new Date(time).toISOString(), delayMinutes: optionalNumber(row.ritardo), cancelled: row.cancellato === true ? true : undefined };
+      return { trainNumber: requiredString(row.numeroTreno), scheduledTime: new Date(time).toISOString(), delayMinutes: optionalNumber(row.ritardo), cancelled: cancellation(row.cancellato) };
     }) };
   }
 
@@ -48,5 +50,10 @@ function localDate(epoch: number) { return new Intl.DateTimeFormat("en-CA", { ti
 function viaggiaTrenoDate(date: Date) { const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Rome", weekday: "short", month: "short", day: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZoneName: "longOffset" }).formatToParts(date); const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? ""; return `${get("weekday")} ${get("month")} ${get("day")} ${get("year")} ${get("hour")}:${get("minute")}:${get("second")} ${get("timeZoneName").replace(/([+-]\d\d):(\d\d)/, "$1$2")}`; }
 function object(value: unknown): Record<string, unknown> { if (typeof value !== "object" || value === null || Array.isArray(value)) throw new AppError("INCOMPATIBLE_RESPONSE", "Incompatible ViaggiaTreno response", 502); return value as Record<string, unknown>; }
 function array(value: unknown): unknown[] { if (!Array.isArray(value)) throw new AppError("INCOMPATIBLE_RESPONSE", "Incompatible ViaggiaTreno board response", 502); return value; }
-function optionalNumber(value: unknown) { if (value === undefined || value === null || value === "") return undefined; const result = Number(value); if (!Number.isFinite(result)) throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid ViaggiaTreno number", 502); return Math.round(result); }
+function cancellation(value: unknown): boolean | undefined {
+  if (value == null) return undefined;
+  if (typeof value !== "boolean") throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid ViaggiaTreno cancellation", 502);
+  return value;
+}
+function optionalNumber(value: unknown) { if (value === undefined || value === null || value === "") return undefined; const result = typeof value === "number" || (typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value)) ? Number(value) : NaN; if (!Number.isFinite(result)) throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid ViaggiaTreno number", 502); return Math.round(result); }
 function requiredString(value: unknown) { if (typeof value !== "string" && typeof value !== "number") throw new AppError("INCOMPATIBLE_RESPONSE", "Missing ViaggiaTreno train number", 502); return String(value); }

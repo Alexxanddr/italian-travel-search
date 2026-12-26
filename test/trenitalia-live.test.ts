@@ -10,13 +10,14 @@ test("normalizes dated train status and station boards from synthetic ViaggiaTre
     if (url.includes("cercaNumero")) return new Response(`9516 - SALERNO - 10/11/26|9516-S09818-${epoch}`);
     if (url.includes("andamentoTreno")) return Response.json({ ritardo: 12, cancellato: false });
     if (url.includes("autocompletaStazione")) return new Response("ROMA TERMINI|S08409");
-    return Response.json([{ numeroTreno: 9660, orarioPartenza: 1792948500000, ritardo: 7 }]);
+    return Response.json([{ numeroTreno: 9660, orarioPartenza: 1792948500000, ritardo: 7, cancellato: false }]);
   };
   const provider = new TrenitaliaLiveProvider(fetcher);
   const status = await provider.getTrainStatus({ trainNumber: "9516", serviceDate: "2026-11-10", origin: "ROMA TERMINI" });
   assert.equal(status.freshness, "current");
   assert.equal(status.delayMinutes, 12);
   const board = await provider.getStationBoard({ stationId: "IT::StopPlace:830008409", stationName: "ROMA TERMINI", direction: "departures" });
+  assert.equal(board.services[0]?.cancelled, false);
   assert.equal(board.station.id, "S08409");
   assert.equal(board.services[0]?.trainNumber, "9660");
   assert.equal(board.services[0]?.delayMinutes, 7);
