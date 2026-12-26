@@ -2,6 +2,7 @@ import { AppError, type Location, type RailSearchInput } from "../domain.ts";
 import type { RailQuote, RailQuoteProvider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { responseJson } from "../upstream.ts";
+import { fareAmount, fareCurrency } from "../fares.ts";
 
 const base = "https://www.lefrecce.it/Channels.Website.BFF.WEB/website";
 
@@ -44,14 +45,15 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
         if (departure.slice(0, 10) < input.date) continue;
         if (seen.has(id)) continue;
         seen.add(id);
-        const status = optionalString(solution.status), price = optionalObject(solution.price), amount = optionalNumber(price.amount), currency = normalizeCurrency(optionalString(price.currency));
+        const status = optionalString(solution.status), price = optionalObject(solution.price);
+        const amount = fareAmount(price.amount);
         const nodes = array(solution.nodes).map(object);
         const trainNumbers = nodes.map((node) => trainNumber(object(node.train)));
         quotes.push({
           trainNumbers,
           departure: requiredString(solution.departureTime), arrival: requiredString(solution.arrivalTime), available: status === "SALEABLE",
-          price: status === "SALEABLE" && amount !== undefined && currency !== undefined && price.hideAmount !== true
-            ? { amount, currency, observedAt, source: "Trenitalia lefrecce quote" }
+          price: status === "SALEABLE" && amount !== null && price.currency != null && price.hideAmount !== true
+            ? { amount, currency: fareCurrency(price.currency), observedAt, source: "Trenitalia lefrecce quote" }
             : null,
           observedAt,
           source: "Trenitalia lefrecce booking search",
@@ -104,6 +106,4 @@ function optionalObject(value: unknown) { return value === undefined || value ==
 function array(value: unknown): unknown[] { if (!Array.isArray(value)) throw new AppError("INCOMPATIBLE_RESPONSE", "Incompatible Trenitalia quote response", 502); return value; }
 function optionalString(value: unknown) { return typeof value === "string" || typeof value === "number" ? String(value) : undefined; }
 function requiredString(value: unknown) { const result = optionalString(value); if (result === undefined) throw new AppError("INCOMPATIBLE_RESPONSE", "Missing Trenitalia quote time", 502); return result; }
-function optionalNumber(value: unknown) { if (value === undefined || value === null || value === "") return undefined; const result = Number(value); if (!Number.isFinite(result)) throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid Trenitalia quote price", 502); return result; }
-function normalizeCurrency(value: string | undefined) { return value === "€" ? "EUR" : value; }
 function trainNumber(train: Record<string, unknown>) { return optionalString(train.name) ?? optionalString(train.description) ?? optionalString(train.acronym) ?? "UNKNOWN"; }

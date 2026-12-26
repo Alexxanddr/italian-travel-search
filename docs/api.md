@@ -21,6 +21,13 @@ Provider failures are isolated. Aggregate responses preserve successful data
 and add safe entries to `errors`; upstream bodies, cookies, tokens, and stack
 traces are never returned.
 
+Fare amounts accept finite non-negative numbers and unsigned decimal strings
+with a dot separator. Explicit zero is valid. Missing and null amounts mean
+unknown. Invalid amounts and malformed currencies produce
+`INCOMPATIBLE_RESPONSE`. Currency codes use three uppercase letters, with
+`€` normalized to `EUR`. Euro-only sources reject conflicting currencies.
+Italo requires an amount for each passenger and enough seats on every leg.
+
 ```json
 {
   "provider": "trenitalia",

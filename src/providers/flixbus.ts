@@ -2,6 +2,7 @@ import { AppError, type Journey, type Location, type SearchInput } from "../doma
 import type { Provider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { responseJson } from "../upstream.ts";
+import { euroFare } from "../fares.ts";
 
 const apiBaseUrl = "https://global.api.flixbus.com";
 const timeoutMs = 5_000;
@@ -65,10 +66,7 @@ export function parseFlixBusJourneys(payload: unknown, input: SearchInput, origi
       const duration = record(result.duration, "duration");
       const durationMinutes = Number(duration.hours) * 60 + Number(duration.minutes ?? 0);
       if (!Number.isFinite(durationMinutes) || durationMinutes < 0) throw new AppError("INCOMPATIBLE_RESPONSE", "FlixBus journey duration is invalid", 502);
-      const price = record(result.price, "price");
-      const basePrice = Number(price.total);
-      const feePrice = Number(price.total_with_platform_fee);
-      const amount = feeRequired ? feePrice : basePrice;
+      const price = record(result.price ?? {}, "price");
       const departureStationId = typeof departure.station_id === "string" ? departure.station_id : "";
       const arrivalStationId = typeof arrival.station_id === "string" ? arrival.station_id : "";
       const stationName = (id: string, fallback: string) => {
@@ -85,7 +83,7 @@ export function parseFlixBusJourneys(payload: unknown, input: SearchInput, origi
         arrival: arrivalTime,
         durationMinutes,
         available: result.status === "available",
-        price: Number.isFinite(amount) && amount > 0 ? { amount, currency: "EUR" } : null,
+        price: euroFare(feeRequired ? price.total_with_platform_fee : price.total, price.currency),
         bookingUrl: bookingUrl(origin.id, destination.id, input),
       });
     }

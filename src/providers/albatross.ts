@@ -2,6 +2,7 @@ import { AppError, type Journey, type Location, type SearchInput } from "../doma
 import type { Provider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { responseJson } from "../upstream.ts";
+import { euroFare } from "../fares.ts";
 
 const timeoutMs = 5_000;
 const locationCacheMs = 60 * 60_000;
@@ -105,11 +106,6 @@ export function parseAlbatrossJourneys(
       const tripData = record(trip.trip, `journeys[${index}].trips[${tripIndex}].trip`, provider);
       return string(tripData.tripId, "tripId", provider);
     });
-    const amount = typeof solution.calculatedPrice === "number"
-      ? solution.calculatedPrice
-      : typeof solution.calculatedPrice === "string" && solution.calculatedPrice.trim() !== ""
-      ? Number(solution.calculatedPrice)
-      : Number.NaN;
     return {
       provider,
       tripId: tripIds.join("+"),
@@ -122,7 +118,7 @@ export function parseAlbatrossJourneys(
         const tripData = record(trip.trip, "trip", provider);
         return trip.excludedRoute !== true && trip.excludedTrip !== true && tripData.blocked !== true && tripData.canceled !== true;
       }),
-      price: Number.isFinite(amount) ? { amount, currency: "EUR" } : null,
+      price: euroFare(solution.calculatedPrice, solution.currency),
       bookingUrl,
     };
   });

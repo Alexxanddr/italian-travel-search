@@ -4,6 +4,7 @@ import { offsetRomeDateTime } from "./time.ts";
 import type { RailQuote, RailQuoteProvider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { responseJson } from "../upstream.ts";
+import { euroFare, fareAmount } from "../fares.ts";
 
 const api = "https://api-biglietti.italotreno.com/api/v1/";
 
@@ -132,12 +133,14 @@ function parseQuotes(result: Record<string, unknown>, origin: Endpoint, destinat
       };
       const priced = array(segment.fares).map(object).flatMap((fare) => {
         const passengers = array(fare.paxFares).map(object);
-        const total = passengers.reduce((sum, pax) => {
-          const amount = optionalNumber(pax.fullPaxDiscountPrice);
-          if (amount !== undefined && amount < 0) throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid Italo quote price", 502);
-          return sum + (amount ?? Number.NaN);
-        }, 0);
-        return passengers.length === passengerCount && Number.isFinite(total) && total >= 0 && (optionalNumber(fare.availableCount) ?? 0) >= passengerCount ? [{ total, fare }] : [];
+        const seats = fare.availableCount ?? 0;
+        if (typeof seats !== "number" || !Number.isSafeInteger(seats) || seats < 0) {
+          throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid Italo availability", 502);
+        }
+        const amounts = passengers.map(pax => euroFare(pax.fullPaxDiscountPrice, pax.currency ?? fare.currency));
+        if (seats < passengerCount || amounts.length !== passengerCount || amounts.some(price => price === null)) return [];
+        const total = amounts.reduce((sum, price) => sum + price!.amount, 0);
+        return [{ total, fare }];
       }).sort((left, right) => left.total - right.total)[0];
       return { priced, leg: { operator: index === 0 ? "italo" as const : "trenitalia" as const, trainNumber,
         origin: endpoint("departureStation"), destination: endpoint("arrivalStation"), departure, arrival } };
@@ -154,7 +157,7 @@ function parseQuotes(result: Record<string, unknown>, origin: Endpoint, destinat
     }
     const available = parts.every(({ priced }) => priced !== undefined);
     return [{ trainNumbers: parts.map(({ leg }) => leg.trainNumber), departure: first.leg.departure, arrival: last.leg.arrival, available,
-      price: !available ? null : { amount: Math.round(parts.reduce((sum, { priced }) => sum + priced!.total, 0) * 100) / 100, currency: "EUR",
+      price: !available ? null : { amount: fareAmount(Math.round(parts.reduce((sum, { priced }) => sum + priced!.total, 0) * 100) / 100)!, currency: "EUR",
         ...(direct ? { fareName: optionalString(first.priced!.fare.offerType), travelClass: optionalString(first.priced!.fare.productClass) } : {}),
         observedAt, source: partnerConnection ? "Italo booking quote including Trenitalia connection" : "Italo booking quote" },
       observedAt, source: "Italo booking search", legs: parts.map(({ leg }) => leg) }];

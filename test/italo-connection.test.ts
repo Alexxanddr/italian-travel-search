@@ -94,6 +94,18 @@ test("never substitutes the first-leg price when a connection fare is missing or
   }
 });
 
+test("never substitutes a zero fare for malformed partner quotes or seat counts", async () => {
+  for (const bad of [false, " ", [], -1]) {
+    const data = fixture();
+    const fare = data.trips[0].travelSolutions[0].journeys[1].segments[0].fares[0];
+    fare.paxFares[0].fullPaxDiscountPrice = bad;
+    await assert.rejects(provider(data).source.searchQuotes(input), { code: "INCOMPATIBLE_RESPONSE" });
+    fare.paxFares[0].fullPaxDiscountPrice = 0;
+    fare.availableCount = bad;
+    await assert.rejects(provider(data).source.searchQuotes(input), { code: "INCOMPATIBLE_RESPONSE" });
+  }
+});
+
 test("sums the quoted fares for all passengers on both legs", async () => {
   const data = fixture();
   for (const journey of data.trips[0].travelSolutions[0].journeys) journey.segments[0].fares[0].paxFares.push({ fullPaxDiscountPrice: 1.1 });

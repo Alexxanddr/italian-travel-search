@@ -2,6 +2,7 @@ import { AppError, type Journey, type Location, type SearchInput } from "../doma
 import type { Provider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { responseJson } from "../upstream.ts";
+import { fareAmount, fareCurrency } from "../fares.ts";
 
 const baseUrl = "https://app.itabus.it/on/demandware.store/Sites-ITABUS-Site/it";
 function bookingUrl(input: SearchInput): string {
@@ -56,12 +57,12 @@ function cheapestRate(value: unknown): { fare?: string; amount?: number; currenc
     }
     if (typeof node !== "object" || node === null) return;
     const rate = node as RecordValue;
-    const amount = typeof rate.price === "number" || (typeof rate.price === "string" && rate.price.trim() !== "") ? Number(rate.price) : Number.NaN;
-    if (Number.isFinite(amount) && amount >= 0) {
+    const amount = fareAmount(rate.price);
+    if (amount !== null) {
       candidates.push({
         fare: typeof rate.product_family_id === "string" ? rate.product_family_id : path.at(-1) ?? "UNKNOWN",
         amount,
-        currency: typeof rate.currency === "string" ? rate.currency : "EUR",
+        currency: rate.currency === undefined ? "EUR" : fareCurrency(rate.currency),
         available: rate.available !== false,
       });
       return;

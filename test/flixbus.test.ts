@@ -23,6 +23,9 @@ test("normalizes FlixBus journeys and keeps unknown fee totals nullable", () => 
   const journeys = parseFlixBusJourneys(payload(), input, origin, destination);
   assert.equal(journeys[0]?.price?.amount, 22);
   assert.equal(journeys[1]?.price, null);
+  const missing = payload();
+  Object.assign(missing.trips[0].results.ok, { price: null });
+  assert.equal(parseFlixBusJourneys(missing, input, origin, destination)[0]?.price, null);
   assert.equal(journeys[0]?.origin.name, "Roma Tiburtina");
   assert.match(journeys[0]?.bookingUrl ?? "", /shop\.flixbus\.it\/search/);
 });
