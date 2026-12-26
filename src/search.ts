@@ -12,11 +12,11 @@ export class SearchService {
     return this.providers.map(({ id, status, statusReason }) => ({ id, status, statusReason }));
   }
 
-  async searchLocations(query: string, providerId?: string): Promise<{ locations: Location[]; errors: ProviderError[] }> {
+  async searchLocations(query: string, providerId?: string, signal?: AbortSignal): Promise<{ locations: Location[]; errors: ProviderError[] }> {
     const providers = this.select(providerId);
     const settled = await Promise.all(providers.map(async (provider) => {
       try {
-        return { locations: await provider.searchLocations(query), errors: [] as ProviderError[] };
+        return { locations: await provider.searchLocations(query, signal), errors: [] as ProviderError[] };
       } catch (error) {
         return { locations: [], errors: [providerError(provider.id, error)] };
       }
@@ -27,11 +27,11 @@ export class SearchService {
     };
   }
 
-  async searchJourneys(input: SearchInput, providerId?: string): Promise<JourneyResult<Journey>> {
+  async searchJourneys(input: SearchInput, providerId?: string, signal?: AbortSignal): Promise<JourneyResult<Journey>> {
     const providers = this.select(providerId);
     const settled = await Promise.all(providers.map(async (provider) => {
       try {
-        const journeys = await provider.searchJourneys(input);
+        const journeys = await provider.searchJourneys(input, signal);
         return journeys.length === 0
           ? { journeys, errors: [{ provider: provider.id, code: "NO_JOURNEYS", message: "No journeys found" } satisfies ProviderError] }
           : { journeys, errors: [] as ProviderError[] };
@@ -39,6 +39,7 @@ export class SearchService {
         return { journeys: [], errors: [providerError(provider.id, error)] };
       }
     }));
+    signal?.throwIfAborted();
     return combineJourneys<Journey>(providers, settled);
   }
 

@@ -2,7 +2,7 @@ import { AppError, type Journey, type Location, type SearchInput } from "../doma
 import { observedJourneys, type Provider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
-import { responseJson } from "../upstream.ts";
+import { requestSignal, responseJson } from "../upstream.ts";
 import { euroFare } from "../fares.ts";
 
 const timeoutMs = 5_000;
@@ -147,14 +147,14 @@ export class AlbatrossProvider implements Provider {
     this.id = config.id;
   }
 
-  async searchLocations(query: string): Promise<Location[]> {
-    return (await this.localities()).filter((locality) => matches(locality, query, true));
+  async searchLocations(query: string, signal?: AbortSignal): Promise<Location[]> {
+    return (await this.localities(signal)).filter((locality) => matches(locality, query, true));
   }
 
-  async searchJourneys(input: SearchInput): Promise<Journey[]> {
-    const origin = resolveLocality(await this.localities(), input.origin, "origin", this.id);
-    const destination = resolveLocality(await this.destinations(origin.id), input.destination, "destination", this.id);
-    const passengers = await this.passengers(input.adults, input.children);
+  async searchJourneys(input: SearchInput, signal?: AbortSignal): Promise<Journey[]> {
+    const origin = resolveLocality(await this.localities(signal), input.origin, "origin", this.id);
+    const destination = resolveLocality(await this.destinations(origin.id, signal), input.destination, "destination", this.id);
+    const passengers = await this.passengers(input.adults, input.children, signal);
     const parameters = new URLSearchParams({
       channel: "1",
       reservationId: "",
@@ -173,7 +173,7 @@ export class AlbatrossProvider implements Provider {
     const key = `${url}:${JSON.stringify(passengers)}`;
     const cached = this.journeysCache.get(key);
     if (cached !== undefined) return cached;
-    const payload = await this.getJson(url, { method: "POST", body: JSON.stringify(passengers) });
+    const payload = await this.getJson(signal, url, { method: "POST", body: JSON.stringify(passengers) });
     const observedAt = new Date().toISOString();
     const journeys = parseAlbatrossJourneys(
       payload,
@@ -182,26 +182,27 @@ export class AlbatrossProvider implements Provider {
       destination,
       bookingSearchUrl(this.config.bookingUrl, origin, destination, input),
       // Stop labels are optional metadata; failure must not erase priced journeys.
-      await this.stops().catch(() => new Map<string, Stop>()),
+      await this.stops(signal).catch(() => new Map<string, Stop>()),
     ).filter(journey => romeDay(journey.departure) === input.date);
+    signal?.throwIfAborted();
     const observed = observedJourneys(journeys, observedAt);
     this.journeysCache.set(key, observed);
     return observed;
   }
 
-  private async localities(): Promise<Locality[]> {
+  private async localities(signal?: AbortSignal): Promise<Locality[]> {
     if (this.localitiesCache !== undefined && this.localitiesCache.expiresAt > Date.now()) return this.localitiesCache.value;
     const value = parseLocalities(
-      await this.getJson(`${this.config.baseUrl}locations/from?arrival=&saleGroupId=`),
+      await this.getJson(signal, `${this.config.baseUrl}locations/from?arrival=&saleGroupId=`),
       this.id,
     );
     this.localitiesCache = { expiresAt: Date.now() + locationCacheMs, value };
     return value;
   }
 
-  private async stops(): Promise<ReadonlyMap<string, Stop>> {
+  private async stops(signal?: AbortSignal): Promise<ReadonlyMap<string, Stop>> {
     if (this.stopsCache !== undefined && this.stopsCache.expiresAt > Date.now()) return this.stopsCache.value;
-    const payload = await this.getJson(`${this.config.baseUrl}locations/stopsFrom?saleGroupId=`);
+    const payload = await this.getJson(signal, `${this.config.baseUrl}locations/stopsFrom?saleGroupId=`);
     if (!Array.isArray(payload)) throw new AppError("INCOMPATIBLE_RESPONSE", `${this.id} stops are missing`, 502);
     const value = new Map(payload.map((raw) => {
       const stop = record(raw, "stop", this.id), id = string(stop.id, "stop.id", this.id);
@@ -213,28 +214,28 @@ export class AlbatrossProvider implements Provider {
     return value;
   }
 
-  private async destinations(originId: string): Promise<Locality[]> {
+  private async destinations(originId: string, signal?: AbortSignal): Promise<Locality[]> {
     const cached = this.destinationsCache.get(originId);
     if (cached !== undefined) return cached;
     const value = parseLocalities(
-      await this.getJson(`${this.config.baseUrl}locations/to?departure=${encodeURIComponent(originId)}&saleGroupId=`),
+      await this.getJson(signal, `${this.config.baseUrl}locations/to?departure=${encodeURIComponent(originId)}&saleGroupId=`),
       this.id,
     );
     this.destinationsCache.set(originId, value);
     return value;
   }
 
-  private async passengers(adults: number, children: number): Promise<Array<{ fId: string | null; extra: {}; subGroupId: number }>> {
-    const childFareId = children > 0 ? await this.childFare() : null;
+  private async passengers(adults: number, children: number, signal?: AbortSignal): Promise<Array<{ fId: string | null; extra: {}; subGroupId: number }>> {
+    const childFareId = children > 0 ? await this.childFare(signal) : null;
     return [
       ...Array.from({ length: adults }, (_, subGroupId) => ({ fId: null, extra: {}, subGroupId })),
       ...Array.from({ length: children }, (_, index) => ({ fId: childFareId, extra: {}, subGroupId: adults + index })),
     ];
   }
 
-  private async childFare(): Promise<string> {
+  private async childFare(signal?: AbortSignal): Promise<string> {
     if (this.childFareCache && this.childFareCache.expiresAt > Date.now()) return this.childFareCache.id;
-    const categories = await this.getJson(`${this.config.baseUrl}fareCategories`);
+    const categories = await this.getJson(signal, `${this.config.baseUrl}fareCategories`);
     if (!Array.isArray(categories)) throw new AppError("INCOMPATIBLE_RESPONSE", "Missing fare categories", 502);
     for (const raw of categories) {
       const row = record(raw, "fare category", this.id);
@@ -247,7 +248,7 @@ export class AlbatrossProvider implements Provider {
     throw new AppError("INCOMPATIBLE_RESPONSE", `${this.id} child fare category is missing`, 502);
   }
 
-  private async getJson(url: string, init: RequestInit = {}): Promise<unknown> {
+  private async getJson(signal: AbortSignal | undefined, url: string, init: RequestInit = {}): Promise<unknown> {
     try {
       const response = await this.fetcher(url, {
         ...init,
@@ -257,7 +258,7 @@ export class AlbatrossProvider implements Provider {
           "albatross-tenant": this.config.tenant,
           "user-agent": "italian-travel-search/0.1",
         },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: requestSignal(signal, timeoutMs),
       });
       if (response.status === 429) throw new AppError("RATE_LIMITED", `${this.id} rate limit exceeded`, 429);
       if (!response.ok) throw new AppError("PROVIDER_UNAVAILABLE", `${this.id} responded with HTTP ${response.status}`, 503);

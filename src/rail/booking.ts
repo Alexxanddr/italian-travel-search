@@ -21,9 +21,9 @@ export class LiveRailProvider implements RailProvider {
   readonly id: RailProvider["id"];
   readonly #source: RailQuoteProvider;
   constructor(source: RailQuoteProvider) { this.id = source.id; this.#source = source; }
-  searchLocations(query: string) { return this.#source.searchLocations(query); }
-  async searchJourneys(input: RailSearchInput): Promise<RailJourney[]> {
-    const quotes = await this.#source.searchQuotes(input);
+  searchLocations(query: string, signal?: AbortSignal) { return this.#source.searchLocations(query, signal); }
+  async searchJourneys(input: RailSearchInput, signal?: AbortSignal): Promise<RailJourney[]> {
+    const quotes = await this.#source.searchQuotes(input, signal);
     return quotes.map((quote, index) => {
       validateQuote(quote);
       const warnings = quote.legs.filter((leg) => leg.includedInPrice === false).map((leg) => `Transfer not included in quoted price: ${leg.origin.name} → ${leg.destination.name}`);

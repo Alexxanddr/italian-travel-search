@@ -1,6 +1,6 @@
 import { AppError, type RailLiveStatus, type StationBoard } from "../domain.ts";
 import type { RailLiveProvider } from "./provider.ts";
-import { responseText } from "../upstream.ts";
+import { requestSignal, responseText } from "../upstream.ts";
 
 const base = "http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/";
 
@@ -9,21 +9,21 @@ export class TrenitaliaLiveProvider implements RailLiveProvider {
   readonly #fetch: typeof fetch;
   constructor(fetcher: typeof fetch = fetch) { this.#fetch = fetcher; }
 
-  async getTrainStatus({ trainNumber, serviceDate, origin }: { trainNumber: string; serviceDate: string; origin: string }): Promise<RailLiveStatus> {
-    const candidates = parseTrainCandidates(await this.text(`cercaNumeroTrenoTrenoAutocomplete/${encodeURIComponent(trainNumber)}`));
+  async getTrainStatus({ trainNumber, serviceDate, origin }: { trainNumber: string; serviceDate: string; origin: string }, signal?: AbortSignal): Promise<RailLiveStatus> {
+    const candidates = parseTrainCandidates(await this.text(signal, `cercaNumeroTrenoTrenoAutocomplete/${encodeURIComponent(trainNumber)}`));
     const dated = candidates.filter((value) => localDate(value.epoch) === serviceDate);
     const candidate = dated.find((value) => origin.localeCompare(value.originCode, undefined, { sensitivity: "accent" }) === 0 || origin.localeCompare(value.originName, undefined, { sensitivity: "accent" }) === 0) ?? (dated.length === 1 ? dated[0] : undefined);
     if (candidate === undefined) throw new AppError("TRAIN_NOT_FOUND", `Trenitalia train ${trainNumber} was not found for ${serviceDate} and origin ${origin}`, 404);
-    const data = object(await this.json(`andamentoTreno/${encodeURIComponent(candidate.originCode)}/${encodeURIComponent(trainNumber)}/${candidate.epoch}`));
+    const data = object(await this.json(signal, `andamentoTreno/${encodeURIComponent(candidate.originCode)}/${encodeURIComponent(trainNumber)}/${candidate.epoch}`));
     const delayMinutes = optionalNumber(data.ritardo), cancelled = cancellation(data.cancellato);
     if (delayMinutes === undefined && cancelled === undefined) throw new AppError("INCOMPATIBLE_RESPONSE", "Missing ViaggiaTreno status", 502);
     return { observedAt: new Date().toISOString(), source: "Trenitalia ViaggiaTreno", freshness: "current", delayMinutes, cancelled };
   }
 
-  async getStationBoard({ stationId, stationName, direction }: { stationId: string; stationName: string; direction: "arrivals" | "departures" }): Promise<StationBoard> {
-    const resolved = stationId.startsWith("S") ? stationId : parseStation(await this.text(`autocompletaStazione/${encodeURIComponent(stationName)}`), stationName);
+  async getStationBoard({ stationId, stationName, direction }: { stationId: string; stationName: string; direction: "arrivals" | "departures" }, signal?: AbortSignal): Promise<StationBoard> {
+    const resolved = stationId.startsWith("S") ? stationId : parseStation(await this.text(signal, `autocompletaStazione/${encodeURIComponent(stationName)}`), stationName);
     const path = direction === "arrivals" ? "arrivi" : "partenze";
-    const data = array(await this.json(`${path}/${encodeURIComponent(resolved)}/${encodeURIComponent(viaggiaTrenoDate(new Date()))}`));
+    const data = array(await this.json(signal, `${path}/${encodeURIComponent(resolved)}/${encodeURIComponent(viaggiaTrenoDate(new Date()))}`));
     return { provider: "trenitalia", station: { id: resolved, name: stationName }, direction, observedAt: new Date().toISOString(), source: "Trenitalia ViaggiaTreno", services: data.map((entry) => {
       const row = object(entry), time = optionalNumber(direction === "arrivals" ? row.orarioArrivo : row.orarioPartenza);
       if (time === undefined) throw new AppError("INCOMPATIBLE_RESPONSE", "Missing ViaggiaTreno board time", 502);
@@ -31,11 +31,11 @@ export class TrenitaliaLiveProvider implements RailLiveProvider {
     }) };
   }
 
-  private async text(path: string): Promise<string> { return this.request(path); }
-  private async json(path: string): Promise<unknown> { const text = await this.request(path); try { return JSON.parse(text); } catch { throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid ViaggiaTreno response", 502); } }
-  private async request(path: string): Promise<string> {
+  private async text(signal: AbortSignal | undefined, path: string): Promise<string> { return this.request(signal, path); }
+  private async json(signal: AbortSignal | undefined, path: string): Promise<unknown> { const text = await this.request(signal, path); try { return JSON.parse(text); } catch { throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid ViaggiaTreno response", 502); } }
+  private async request(signal: AbortSignal | undefined, path: string): Promise<string> {
     let response: Response;
-    try { response = await this.#fetch(`${base}${path}`, { headers: { accept: "application/json, text/javascript, */*; q=0.01", referer: "http://www.viaggiatreno.it/infomobilita/index.jsp", "x-requested-with": "XMLHttpRequest" }, signal: AbortSignal.timeout(5_000) }); }
+    try { response = await this.#fetch(`${base}${path}`, { headers: { accept: "application/json, text/javascript, */*; q=0.01", referer: "http://www.viaggiatreno.it/infomobilita/index.jsp", "x-requested-with": "XMLHttpRequest" }, signal: requestSignal(signal, 5_000) }); }
     catch { throw new AppError("LIVE_STATUS_UNAVAILABLE", "ViaggiaTreno request failed", 503); }
     if (response.status === 204) throw new AppError("TRAIN_NOT_FOUND", "ViaggiaTreno record was not found", 404);
     if (response.status === 429) throw new AppError("RATE_LIMITED", "ViaggiaTreno rate limit reached", 429);

@@ -2,7 +2,7 @@ import { AppError, type Journey, type Location, type SearchInput } from "../doma
 import { observedJourneys, type Provider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
-import { responseJson } from "../upstream.ts";
+import { requestSignal, responseJson } from "../upstream.ts";
 import { fareAmount, fareCurrency } from "../fares.ts";
 
 const baseUrl = "https://app.itabus.it/on/demandware.store/Sites-ITABUS-Site/it";
@@ -192,12 +192,12 @@ export class ItabusProvider implements Provider {
     this.fetcher = fetcher;
   }
 
-  async searchLocations(query: string): Promise<Location[]> {
-    return (await this.stations()).filter((station) => matches(station, query));
+  async searchLocations(query: string, signal?: AbortSignal): Promise<Location[]> {
+    return (await this.stations(signal)).filter((station) => matches(station, query));
   }
 
-  async searchJourneys(input: SearchInput): Promise<Journey[]> {
-    const stations = await this.stations();
+  async searchJourneys(input: SearchInput, signal?: AbortSignal): Promise<Journey[]> {
+    const stations = await this.stations(signal);
     let origin: Station;
     let destination: Station;
     try {
@@ -229,31 +229,32 @@ export class ItabusProvider implements Provider {
     const url = `${baseUrl}/Api-Travels?${parameters}`;
     const cached = this.journeysCache.get(url);
     if (cached !== undefined) return cached;
-    const journeys = parseItabusJourneys(await this.getJson(url), { ...input, origin: origin.id, destination: destination.id })
+    const journeys = parseItabusJourneys(await this.getJson(signal, url), { ...input, origin: origin.id, destination: destination.id })
       .filter(journey => romeDay(journey.departure) === input.date);
     const origins = stopIds(origin, stations), destinations = stopIds(destination, stations);
     if (journeys.some(journey => !origins.has(journey.origin.id) || !destinations.has(journey.destination.id))) {
       throw new AppError("INCOMPATIBLE_RESPONSE", "Itabus journey does not match the requested stops", 502);
     }
+    signal?.throwIfAborted();
     const observed = observedJourneys(journeys);
     this.journeysCache.set(url, observed);
     return observed;
   }
 
-  private async stations(): Promise<Station[]> {
+  private async stations(signal?: AbortSignal): Promise<Station[]> {
     if (this.stationsCache !== undefined && this.stationsCache.expiresAt > Date.now()) {
       return this.stationsCache.value;
     }
-    const value = parseStations(await this.getJson(`${baseUrl}/Api-Stations`));
+    const value = parseStations(await this.getJson(signal, `${baseUrl}/Api-Stations`));
     this.stationsCache = { expiresAt: Date.now() + locationCacheMs, value };
     return value;
   }
 
-  private async getJson(url: string): Promise<unknown> {
+  private async getJson(signal: AbortSignal | undefined, url: string): Promise<unknown> {
     try {
       const response = await this.fetcher(url, {
         headers: { accept: "application/json", "user-agent": "italian-travel-search/0.1" },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: requestSignal(signal, timeoutMs),
       });
       if (response.status === 429) throw new AppError("RATE_LIMITED", "Itabus rate limit exceeded", 429);
       if (!response.ok) throw new AppError("PROVIDER_UNAVAILABLE", `Itabus responded with HTTP ${response.status}`, 503);

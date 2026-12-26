@@ -48,10 +48,13 @@ export function createServer(dependencies: BusMcpDependencies = {}) {
   const server = createHttpServer(async (request, response) => {
     const started = Date.now();
     try {
-      const webRequest = await toWebRequest(request);
+      const controller = new AbortController();
+      response.once("close", () => { if (!response.writableFinished) controller.abort(); });
+      const webRequest = toWebRequest(request, controller.signal);
       const result = new URL(webRequest.url).pathname === "/mcp"
         ? await mcp.fetch(webRequest)
         : await app(webRequest, request.socket.remoteAddress);
+      if (response.destroyed) { await result.body?.cancel(); return; }
       await sendWebResponse(response, result);
       const path = new URL(webRequest.url).pathname;
       if (path !== "/health") console.error(JSON.stringify({ event: "http_request", method: request.method, route: loggedRoutes.has(path) ? path : "unknown", status: result.status, durationMs: Date.now() - started }));
@@ -82,14 +85,14 @@ function sharedDependencies(dependencies: BusMcpDependencies): BusMcpDependencie
   };
 }
 
-function toWebRequest(request: IncomingMessage): Request {
+function toWebRequest(request: IncomingMessage, signal: AbortSignal): Request {
   const headers = new Headers();
   for (const [name, value] of Object.entries(request.headers)) {
     if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value);
   }
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   return new Request(new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`), {
-    method: request.method,
+    signal, method: request.method,
     headers,
     body: hasBody ? Readable.toWeb(request) : undefined,
     duplex: hasBody ? "half" : undefined,
@@ -111,7 +114,7 @@ async function route(request: Request, service: SearchService, railService: Rail
   if (url.pathname === "/train-providers") return json(200, { providers: railService.listProviders(railLiveProviders.map(({ id }) => id)) });
   if (url.pathname === "/locations") {
     const query = validateLocationQuery(optional(url, "query"));
-    const result = await service.searchLocations(query, optional(url, "provider"));
+    const result = await service.searchLocations(query, optional(url, "provider"), request.signal);
     return json(result.locations.length === 0 && result.errors.length > 0 ? 503 : 200, result);
   }
   if ((url.pathname === "/journeys" || url.pathname === "/train-journeys") && (url.searchParams.has("snapshot") || url.searchParams.has("searchId"))) {
@@ -127,7 +130,7 @@ async function route(request: Request, service: SearchService, railService: Rail
     const rail = url.pathname === "/train-journeys";
     const result = await snapshots.page<import("./domain.ts").Journey | import("./domain.ts").RailJourney>(rail ? "train" : "bus", () => {
       const input = validateSearchInput({ origin: optional(url, "origin"), destination: optional(url, "destination"), date: optional(url, "date"), adults: optional(url, "adults"), children: optional(url, "children") });
-      return rail ? railService.searchJourneys(input, optional(url, "provider")) : service.searchJourneys(input, optional(url, "provider"));
+      return rail ? railService.searchJourneys(input, optional(url, "provider"), request.signal) : service.searchJourneys(input, optional(url, "provider"), request.signal);
     }, { snapshot: snapshot === "true", searchId, offset: Number(optional(url, "offset") ?? 0), limit: Number(optional(url, "limit") ?? 50), hasQuery: ["origin", "destination", "date", "adults", "children", "provider"].some((key) => url.searchParams.has(key)) });
     return json(result.total === 0 && result.errors.some(({ code }) => code !== "NO_JOURNEYS") ? 503 : 200, result);
   }
@@ -138,26 +141,26 @@ async function route(request: Request, service: SearchService, railService: Rail
       date: optional(url, "date"),
       adults: optional(url, "adults"),
       children: optional(url, "children"),
-    }), optional(url, "provider"));
+    }), optional(url, "provider"), request.signal);
     return json(result.journeys.length === 0 && result.errors.some(({ code }) => code !== "NO_JOURNEYS") ? 503 : 200, result);
   }
   if (url.pathname === "/train-locations") {
-    const result = await railService.searchLocations(validateLocationQuery(optional(url, "query")), optional(url, "provider"));
+    const result = await railService.searchLocations(validateLocationQuery(optional(url, "query")), optional(url, "provider"), request.signal);
     return json(result.locations.length === 0 && result.errors.length > 0 ? 503 : 200, result);
   }
   if (url.pathname === "/train-journeys") {
-    const result = await railService.searchJourneys(validateSearchInput({ origin: optional(url, "origin"), destination: optional(url, "destination"), date: optional(url, "date"), adults: optional(url, "adults"), children: optional(url, "children") }), optional(url, "provider"));
+    const result = await railService.searchJourneys(validateSearchInput({ origin: optional(url, "origin"), destination: optional(url, "destination"), date: optional(url, "date"), adults: optional(url, "adults"), children: optional(url, "children") }), optional(url, "provider"), request.signal);
     return json(result.journeys.length === 0 && result.errors.some(({ code }) => code !== "NO_JOURNEYS") ? 503 : 200, result);
   }
   if (url.pathname === "/train-status") {
     const provider = liveProvider(railLiveProviders, optional(url, "provider"));
-    return json(200, await provider.getTrainStatus({ trainNumber: validateLocationQuery(optional(url, "trainNumber")), serviceDate: validateServiceDate(optional(url, "serviceDate")), origin: validateLocationQuery(optional(url, "origin")) }));
+    return json(200, await provider.getTrainStatus({ trainNumber: validateLocationQuery(optional(url, "trainNumber")), serviceDate: validateServiceDate(optional(url, "serviceDate")), origin: validateLocationQuery(optional(url, "origin")) }, request.signal));
   }
   if (url.pathname === "/station-board") {
     const provider = liveProvider(railLiveProviders, optional(url, "provider"));
     const direction = optional(url, "direction");
     if (direction !== "arrivals" && direction !== "departures") throw new AppError("INVALID_INPUT", "direction must be arrivals or departures", 400);
-    return json(200, await provider.getStationBoard({ stationId: validateLocationQuery(optional(url, "stationId")), stationName: validateLocationQuery(optional(url, "stationName")), direction }));
+    return json(200, await provider.getStationBoard({ stationId: validateLocationQuery(optional(url, "stationId")), stationName: validateLocationQuery(optional(url, "stationName")), direction }, request.signal));
   }
   throw new AppError("INVALID_INPUT", "Route not found", 404);
 }

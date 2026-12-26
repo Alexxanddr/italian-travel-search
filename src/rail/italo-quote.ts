@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { stationMatches } from "../station-names.ts";
 import { randomBytes } from "node:crypto";
 import { AppError, type Location, type RailSearchInput } from "../domain.ts";
@@ -5,7 +6,7 @@ import { offsetRomeDateTime } from "./time.ts";
 import type { RailQuote, RailQuoteProvider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
-import { responseJson } from "../upstream.ts";
+import { requestSignal, responseJson } from "../upstream.ts";
 import { euroFare, fareAmount } from "../fares.ts";
 
 const api = "https://api-biglietti.italotreno.com/api/v1/";
@@ -17,10 +18,10 @@ export class ItaloQuoteProvider implements RailQuoteProvider {
   readonly #locations = new TtlCache<Location[]>(3_600_000);
   constructor(fetcher: typeof fetch = fetch) { this.#fetch = fetcher; }
 
-  async searchLocations(query: string): Promise<Location[]> {
+  async searchLocations(query: string, signal?: AbortSignal): Promise<Location[]> {
     const cached = this.#locations.get(query);
     if (cached !== undefined) return cached;
-    const stations = object(await this.request(`${api}stations/list`, { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ culture: "it-IT" }) }));
+    const stations = object(await this.request(`${api}stations/list`, { signal, method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ culture: "it-IT" }) }));
     const needle = query.toLocaleLowerCase("it");
     const locations = Object.entries(stations).flatMap(([id, raw]) => {
       const station = object(raw), name = requiredString(station.name);
@@ -31,24 +32,28 @@ export class ItaloQuoteProvider implements RailQuoteProvider {
     return locations;
   }
 
-  async searchQuotes(input: RailSearchInput): Promise<RailQuote[]> {
+  async searchQuotes(input: RailSearchInput, signal?: AbortSignal): Promise<RailQuote[]> {
     const key = JSON.stringify(input), cached = this.#cache.get(key);
     if (cached !== undefined) return cached;
     const workingId = randomBytes(12).toString("base64url").slice(0, 15);
-    const token = await this.login(workingId);
-    const headers = { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${token}`, "X-BIG-working-session-id": workingId };
+    const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json", "X-BIG-working-session-id": workingId };
     let bookingId: string | undefined;
     try {
-      const stations = object(await this.request(`${api}stations/list`, { method: "POST", headers, body: JSON.stringify({ culture: "it-IT" }) }));
+      const login = await this.raw("https://biglietti.italotreno.com/api/login", { signal, method: "POST", headers: { accept: "application/json", "content-type": "application/json", "X-Anonymous-User": "true" }, body: JSON.stringify({ isAnonymous: true, workingId }) });
+      const token = /(?:^|,)\s*BIGSessionToken=([^;]+)/.exec(login.headers.get("set-cookie") ?? "")?.[1];
+      if (token) headers.authorization = 'Bearer ' + token;
+      await responseJson(login, "Italo anonymous login");
+      if (!token) throw new AppError("QUOTE_UNAVAILABLE", "Italo anonymous session token was not returned", 503);
+      const stations = object(await this.request(`${api}stations/list`, { signal, method: "POST", headers, body: JSON.stringify({ culture: "it-IT" }) }));
       const origin = stationId(input.origin, stations), destination = stationId(input.destination, stations);
-      const operation = object(await this.request(`${api}booking`, { method: "POST", headers, body: JSON.stringify({ isRoundTrip: false, departureStation: origin, arrivalStation: destination, departureDate: input.date, culture: "it-IT", showPrivateOffers: false, showBestPrices: true, adultPassengers: input.adults, youngPassengers: 0, childPassengers: input.children, seniorPassengers: 0, hasPet: false, promoCode: "", promocodeAlias: "", employeeOffer: null, passengersAges: null, portalType: "B2C" }) }));
+      const operation = object(await this.request(`${api}booking`, { signal, method: "POST", headers, body: JSON.stringify({ isRoundTrip: false, departureStation: origin, arrivalStation: destination, departureDate: input.date, culture: "it-IT", showPrivateOffers: false, showBestPrices: true, adultPassengers: input.adults, youngPassengers: 0, childPassengers: input.children, seniorPassengers: 0, hasPet: false, promoCode: "", promocodeAlias: "", employeeOffer: null, passengersAges: null, portalType: "B2C" }) }));
       const operationId = requiredString(operation.operationId), pollAfter = Math.max(0, Math.min(optionalNumber(operation.pollAfter) ?? 500, 2_000));
       const deadline = Date.now() + Math.max(0, Math.min(optionalNumber(operation.operationTimeout) ?? 20_000, 20_000));
       let result: Record<string, unknown> | undefined;
       for (let attempt = 0; attempt < 20 && Date.now() < deadline; attempt += 1) {
-        if (pollAfter > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(pollAfter, Math.max(0, deadline - Date.now()))));
+        if (pollAfter > 0) await delay(Math.min(pollAfter, Math.max(0, deadline - Date.now())), undefined, { signal });
         if (Date.now() >= deadline) break;
-        const response = await this.raw(`${api}booking/status/${encodeURIComponent(operationId)}`, { headers, signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) }, true);
+        const response = await this.raw(`${api}booking/status/${encodeURIComponent(operationId)}`, { headers, signal: requestSignal(signal, Math.max(1, deadline - Date.now())) }, true);
         if (response.status === 202 || response.status >= 500) { await response.body?.cancel(); continue; }
         result = object(await responseJson(response, "Italo quote"));
         break;
@@ -57,28 +62,22 @@ export class ItaloQuoteProvider implements RailQuoteProvider {
       bookingId = optionalString(result.bookingId);
       const quotes = parseQuotes(result, { id: origin, name: requiredString(object(stations[origin]).name) }, { id: destination, name: requiredString(object(stations[destination]).name) }, stations, input.adults + input.children)
         .filter(quote => romeDay(quote.departure) === input.date);
+      signal?.throwIfAborted();
       this.#cache.set(key, quotes);
       return quotes;
     } finally {
-      await Promise.allSettled([
+      if (headers.authorization) await Promise.allSettled([
         ...(bookingId === undefined ? [] : [this.raw(`${api}booking/${encodeURIComponent(bookingId)}`, { method: "DELETE", headers, body: "{}" }).then((response) => response.body?.cancel())]),
         this.raw(`${api}working-sessions`, { method: "DELETE", headers }).then((response) => response.body?.cancel()),
       ]);
     }
   }
 
-  private async login(workingId: string): Promise<string> {
-    const response = await this.raw("https://biglietti.italotreno.com/api/login", { method: "POST", headers: { accept: "application/json", "content-type": "application/json", "X-Anonymous-User": "true" }, body: JSON.stringify({ isAnonymous: true, workingId }) });
-    await responseJson(response, "Italo anonymous login");
-    const token = /(?:^|,)\s*BIGSessionToken=([^;]+)/.exec(response.headers.get("set-cookie") ?? "")?.[1];
-    if (token === undefined) throw new AppError("QUOTE_UNAVAILABLE", "Italo anonymous session token was not returned", 503);
-    return token;
-  }
-
   private async request(url: string, init: RequestInit): Promise<unknown> { return responseJson(await this.raw(url, init), "Italo quote"); }
   private async raw(url: string, init: RequestInit, allowServerError = false): Promise<Response> {
     let response: Response;
-    try { response = await this.#fetch(url, { ...init, signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(8_000)]) : AbortSignal.timeout(8_000) }); }
+    const signal = requestSignal(init.signal, 8_000);
+    try { response = await this.#fetch(url, { ...init, signal }); }
     catch { throw new AppError("QUOTE_UNAVAILABLE", "Italo quote request failed", 503); }
     if (response.status === 429) throw new AppError("RATE_LIMITED", "Italo quote rate limit reached", 429);
     if (!response.ok && response.status !== 202 && !(allowServerError && response.status >= 500)) throw new AppError("QUOTE_UNAVAILABLE", `Italo quote returned HTTP ${response.status}`, 503);

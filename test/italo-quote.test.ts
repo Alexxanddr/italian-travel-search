@@ -101,3 +101,35 @@ test("resolves exact Italo station names before aliases and rejects duplicate la
   }
   await assert.rejects(provider.searchQuotes({ ...input, origin: "Duplicate" }), { code: "AMBIGUOUS_LOCATION" });
 });
+
+test("aborting a browser quote after login prevents booking work but releases the session", async () => {
+  const { createApp } = await import("../src/app.ts");
+  const { LiveRailProvider } = await import("../src/rail/booking.ts");
+  const { createWebHandler } = await import("../src/web.ts");
+  const controller = new AbortController();
+  const calls: string[] = [];
+  const source = new ItaloQuoteProvider(async (request, init) => {
+    const url = new URL(String(request));
+    calls.push(url.pathname.split("/").at(-1)!);
+    if (url.pathname.endsWith("/login")) {
+      controller.abort();
+      return Response.json({}, { headers: { "set-cookie": "BIGSessionToken=test" } });
+    }
+    if (init?.method === "DELETE") assert.equal(init.signal?.aborted, false);
+    return Response.json({});
+  });
+  const app = createWebHandler(createApp([], [new LiveRailProvider(source)], []));
+  const date = new Date(Date.now() + 86400000 * 30).toISOString().slice(0, 10);
+  await app(new Request(`http://localhost/api/train-journeys?origin=Roma&destination=Milano&date=${date}&snapshot=true`, { signal: controller.signal }));
+  assert.deepEqual(calls, ["login", "working-sessions"]);
+});
+
+test("cleans up an issued Italo session when the login body is malformed", async () => {
+  let cleaned = false;
+  const source = new ItaloQuoteProvider(async (_, init) => {
+    if (init?.method === "DELETE") cleaned = true;
+    return new Response("invalid", { headers: { "set-cookie": "BIGSessionToken=test" } });
+  });
+  await assert.rejects(source.searchQuotes(input), { code: "INCOMPATIBLE_RESPONSE" });
+  assert.equal(cleaned, true);
+});

@@ -1,6 +1,6 @@
 import { AppError, type RailLiveStatus, type StationBoard } from "../domain.ts";
 import type { RailLiveProvider } from "./provider.ts";
-import { responseJson } from "../upstream.ts";
+import { requestSignal, responseJson } from "../upstream.ts";
 
 const base = "https://italoinviaggio.italotreno.com/api/";
 
@@ -9,25 +9,25 @@ export class ItaloLiveProvider implements RailLiveProvider {
   readonly #fetch: typeof fetch;
   constructor(fetcher: typeof fetch = fetch) { this.#fetch = fetcher; }
 
-  async getTrainStatus({ trainNumber }: { trainNumber: string; serviceDate: string; origin: string }): Promise<RailLiveStatus> {
-    const data = object(await this.request(`RicercaTrenoService?TrainNumber=${encodeURIComponent(trainNumber)}`));
+  async getTrainStatus({ trainNumber }: { trainNumber: string; serviceDate: string; origin: string }, signal?: AbortSignal): Promise<RailLiveStatus> {
+    const data = object(await this.request(signal, `RicercaTrenoService?TrainNumber=${encodeURIComponent(trainNumber)}`));
     if (data.IsEmpty === true || data.TrainSchedule === null) throw new AppError("TRAIN_NOT_FOUND", `Italo train ${trainNumber} was not found`, 404);
     const schedule = object(data.TrainSchedule), disruption = optionalObject(schedule.Distruption);
     return { observedAt: new Date().toISOString(), source: "Italo In Viaggio", freshness: "date_unverified", delayMinutes: optionalNumber(disruption.DelayAmount) };
   }
 
-  async getStationBoard({ stationId, stationName, direction }: { stationId: string; stationName: string; direction: "arrivals" | "departures" }): Promise<StationBoard> {
+  async getStationBoard({ stationId, stationName, direction }: { stationId: string; stationName: string; direction: "arrivals" | "departures" }, signal?: AbortSignal): Promise<StationBoard> {
     const resolved = /(?:^|:)StopPlace:([^:]+)$/.exec(stationId)?.[1] ?? stationId;
     const query = new URLSearchParams({ CodiceStazione: resolved, NomeStazione: stationName });
-    const data = object(await this.request(`RicercaStazioneService?${query}`));
+    const data = object(await this.request(signal, `RicercaStazioneService?${query}`));
     if (data.IsEmpty === true) throw new AppError("UNKNOWN_LOCATION", `Italo station ${stationName} was not found`, 404);
     const items = array(data[direction === "arrivals" ? "ListaTreniArrivo" : "ListaTreniPartenza"]);
     return { provider: "italo", station: { id: resolved, name: string(data.DescrizioneLocalita, "DescrizioneLocalita") }, direction, observedAt: new Date().toISOString(), source: "Italo In Viaggio (date unverified)", services: items.map((item) => { const row = object(item); return { trainNumber: string(row.Numero, "Numero"), scheduledTime: string(row.OraPassaggio, "OraPassaggio"), delayMinutes: optionalNumber(row.Ritardo) }; }) };
   }
 
-  private async request(path: string): Promise<unknown> {
+  private async request(signal: AbortSignal | undefined, path: string): Promise<unknown> {
     let response: Response;
-    try { response = await this.#fetch(`${base}${path}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000) }); }
+    try { response = await this.#fetch(`${base}${path}`, { headers: { accept: "application/json" }, signal: requestSignal(signal, 5_000) }); }
     catch { throw new AppError("LIVE_STATUS_UNAVAILABLE", "Italo live request failed", 503); }
     if (response.status === 429) throw new AppError("RATE_LIMITED", "Italo live rate limit reached", 429);
     if (!response.ok) throw new AppError("LIVE_STATUS_UNAVAILABLE", `Italo live returned HTTP ${response.status}`, 503);

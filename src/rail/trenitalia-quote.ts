@@ -4,7 +4,7 @@ import { AppError, type Location, type RailSearchInput } from "../domain.ts";
 import type { RailQuote, RailQuoteProvider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
-import { responseJson } from "../upstream.ts";
+import { requestSignal, responseJson } from "../upstream.ts";
 import { fareAmount, fareCurrency } from "../fares.ts";
 
 const base = "https://www.lefrecce.it/Channels.Website.BFF.WEB/website";
@@ -16,10 +16,10 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
   readonly #locations = new TtlCache<Location[]>(3_600_000);
   constructor(fetcher: typeof fetch = fetch) { this.#fetch = fetcher; }
 
-  async searchLocations(query: string): Promise<Location[]> {
+  async searchLocations(query: string, signal?: AbortSignal): Promise<Location[]> {
     const cached = this.#locations.get(query);
     if (cached !== undefined) return cached;
-    const locations = array(await this.request(`/locations/search?${new URLSearchParams({ name: stationSearchTerm(query), limit: "50" })}`)).map((raw) => {
+    const locations = array(await this.request(signal, `/locations/search?${new URLSearchParams({ name: stationSearchTerm(query), limit: "50" })}`)).map((raw) => {
       const row = object(raw), name = requiredString(row.name);
       if (typeof row.id !== "number" || !Number.isSafeInteger(row.id)) throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid Trenitalia station ID", 502);
       return { provider: this.id, id: `IT::StopPlace:otherTRENITALIA:${row.id}`, name, city: name, source: "live" as const, observedAt: new Date().toISOString() };
@@ -28,13 +28,13 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
     return locations;
   }
 
-  async searchQuotes(input: RailSearchInput): Promise<RailQuote[]> {
+  async searchQuotes(input: RailSearchInput, signal?: AbortSignal): Promise<RailQuote[]> {
     const key = JSON.stringify(input), cached = this.#cache.get(key);
     if (cached !== undefined) return cached;
-    const [origin, destination] = await Promise.all([this.location(input.origin), this.location(input.destination)]);
+    const [origin, destination] = await Promise.all([this.location(signal, input.origin), this.location(signal, input.destination)]);
     const quotes: RailQuote[] = [], seen = new Set<string>(), observedAt = new Date().toISOString();
     for (let offset = 0; offset < 100; offset += 10) {
-      const data = object(await this.request("/ticket/solutions", {
+      const data = object(await this.request(signal, "/ticket/solutions", {
         departureLocationId: origin, arrivalLocationId: destination, departureTime: `${input.date}T00:00:00.000`, adults: input.adults, children: input.children,
         criteria: { frecceOnly: false, regionalOnly: false, intercityOnly: false, tourismOnly: false, noChanges: false, order: "DEPARTURE_DATE", offset, limit: 10 },
         advancedSearchRequest: { bestFare: false },
@@ -85,22 +85,23 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
       if (solutions.length < 10 || nextDay) break;
       if (offset === 90) throw new AppError("QUOTE_UNAVAILABLE", "Trenitalia quote result exceeded the pagination safety limit", 503);
     }
+    signal?.throwIfAborted();
     this.#cache.set(key, quotes);
     return quotes;
   }
 
-  private async location(name: string): Promise<number> {
+  private async location(signal: AbortSignal | undefined, name: string): Promise<number> {
     const embedded = /^IT::StopPlace:(?:otherTRENITALIA:)?(\d+)$/.exec(name)?.[1];
     if (embedded !== undefined && Number.isSafeInteger(Number(embedded))) return Number(embedded);
-    const data = array(await this.request(`/locations/search?${new URLSearchParams({ name: stationSearchTerm(name), limit: "10" })}`));
+    const data = array(await this.request(signal, `/locations/search?${new URLSearchParams({ name: stationSearchTerm(name), limit: "10" })}`));
     const matches = stationMatches(data.map(object).map(row => ({ id: row.id, name: requiredString(row.name) })), name);
     if (matches.length !== 1 || typeof matches[0]?.id !== "number") throw new AppError(matches.length > 1 ? "AMBIGUOUS_LOCATION" : "UNKNOWN_LOCATION", `Trenitalia location ${name} was not resolved exactly`, 400);
     return matches[0].id;
   }
 
-  private async request(path: string, body?: object): Promise<unknown> {
+  private async request(signal: AbortSignal | undefined, path: string, body?: object): Promise<unknown> {
     let response: Response;
-    try { response = await this.#fetch(`${base}${path}`, { method: body === undefined ? "GET" : "POST", headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(5_000) }); }
+    try { response = await this.#fetch(`${base}${path}`, { method: body === undefined ? "GET" : "POST", headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body), signal: requestSignal(signal, 5_000) }); }
     catch { throw new AppError("QUOTE_UNAVAILABLE", "Trenitalia quote request failed", 503); }
     if (response.status === 429) throw new AppError("RATE_LIMITED", "Trenitalia quote rate limit reached", 429);
     if (!response.ok) throw new AppError("QUOTE_UNAVAILABLE", `Trenitalia quote returned HTTP ${response.status}`, 503);

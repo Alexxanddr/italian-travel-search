@@ -2,7 +2,7 @@ import { AppError, type Journey, type Location, type SearchInput } from "../doma
 import { observedJourneys, type Provider } from "./provider.ts";
 import { TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
-import { responseJson } from "../upstream.ts";
+import { requestSignal, responseJson } from "../upstream.ts";
 import { euroFare } from "../fares.ts";
 
 const apiBaseUrl = "https://global.api.flixbus.com";
@@ -108,30 +108,31 @@ export class FlixBusProvider implements Provider {
 
   constructor(fetcher: Fetcher = fetch) { this.fetcher = fetcher; }
 
-  async searchLocations(query: string): Promise<Location[]> {
-    const cities = (await this.cities(query)).filter((city) => city.bookable);
+  async searchLocations(query: string, signal?: AbortSignal): Promise<Location[]> {
+    const cities = (await this.cities(query, signal)).filter((city) => city.bookable);
     return cities.map((city) => ({ provider: this.id, id: city.id, name: city.name, city: city.name, source: "live" }));
   }
 
-  async searchJourneys(input: SearchInput): Promise<Journey[]> {
-    const [origins, destinations] = await Promise.all([this.cities(input.origin), this.cities(input.destination)]);
+  async searchJourneys(input: SearchInput, signal?: AbortSignal): Promise<Journey[]> {
+    const [origins, destinations] = await Promise.all([this.cities(input.origin, signal), this.cities(input.destination, signal)]);
     const origin = this.resolve(origins, input.origin, "origin");
     const destination = this.resolve(destinations, input.destination, "destination");
     const params = new URLSearchParams({ from_city_id: origin.id, to_city_id: destination.id, departure_date: input.date.split("-").reverse().join("."), products: JSON.stringify({ adult: input.adults, ...(input.children > 0 ? { children: input.children } : {}) }), currency: "EUR", locale: "it_IT", search_by: "cities", include_after_midnight_rides: "0" });
     const url = `${apiBaseUrl}/search/service/v4/search?${params}`;
     const cached = this.journeysCache.get(url);
     if (cached !== undefined) return cached;
-    const journeys = parseFlixBusJourneys(await this.getJson(url), input, origin, destination);
+    const journeys = parseFlixBusJourneys(await this.getJson(signal, url), input, origin, destination);
+    signal?.throwIfAborted();
     const observed = observedJourneys(journeys);
     this.journeysCache.set(url, observed);
     return observed;
   }
 
-  private async cities(query: string): Promise<City[]> {
+  private async cities(query: string, signal?: AbortSignal): Promise<City[]> {
     const cacheKey = normalize(query);
     const cached = this.citiesCache.get(cacheKey);
     if (cached !== undefined) return cached;
-    const value = parseCities(await this.getJson(`${apiBaseUrl}/search/autocomplete/cities?q=${encodeURIComponent(query)}&lang=it`));
+    const value = parseCities(await this.getJson(signal, `${apiBaseUrl}/search/autocomplete/cities?q=${encodeURIComponent(query)}&lang=it`));
     for (const city of value) this.citiesCache.set(city.id, [city]);
     this.citiesCache.set(cacheKey, value);
     return value;
@@ -144,9 +145,9 @@ export class FlixBusProvider implements Provider {
     return matches[0];
   }
 
-  private async getJson(url: string): Promise<unknown> {
+  private async getJson(signal: AbortSignal | undefined, url: string): Promise<unknown> {
     try {
-      const response = await this.fetcher(url, { headers: { accept: "application/json", "user-agent": "italian-travel-search/0.1" }, signal: AbortSignal.timeout(timeoutMs) });
+      const response = await this.fetcher(url, { headers: { accept: "application/json", "user-agent": "italian-travel-search/0.1" }, signal: requestSignal(signal, timeoutMs) });
       if (response.status === 429) throw new AppError("RATE_LIMITED", "FlixBus rate limit exceeded", 429);
       if (!response.ok) throw new AppError("PROVIDER_UNAVAILABLE", `FlixBus responded with HTTP ${response.status}`, 503);
       return await responseJson(response, "FlixBus");

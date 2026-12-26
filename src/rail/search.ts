@@ -12,22 +12,23 @@ export class RailSearchService {
     } }));
   }
 
-  async searchLocations(query: string, providerId?: string): Promise<{ locations: Location[]; errors: ProviderError[] }> {
+  async searchLocations(query: string, providerId?: string, signal?: AbortSignal): Promise<{ locations: Location[]; errors: ProviderError[] }> {
     const settled = await Promise.all(this.select(providerId).map(async (provider) => {
-      try { return { locations: await provider.searchLocations(query), errors: [] as ProviderError[] }; }
+      try { return { locations: await provider.searchLocations(query, signal), errors: [] as ProviderError[] }; }
       catch (error) { return { locations: [], errors: [providerError(provider.id, error)] }; }
     }));
     return { locations: settled.flatMap(({ locations }) => locations), errors: settled.flatMap(({ errors }) => errors) };
   }
 
-  async searchJourneys(input: RailSearchInput, providerId?: string): Promise<JourneyResult<RailJourney>> {
+  async searchJourneys(input: RailSearchInput, providerId?: string, signal?: AbortSignal): Promise<JourneyResult<RailJourney>> {
     const providers = this.select(providerId);
     const settled = await Promise.all(providers.map(async (provider) => {
       try {
-        const journeys = await provider.searchJourneys(input);
+        const journeys = await provider.searchJourneys(input, signal);
         return { journeys, errors: journeys.length === 0 ? [{ provider: provider.id, code: "NO_JOURNEYS", message: "No train journeys found" } satisfies ProviderError] : [] };
       } catch (error) { return { journeys: [], errors: [providerError(provider.id, error)] }; }
     }));
+    signal?.throwIfAborted();
     return combineJourneys<RailJourney>(providers, settled);
   }
 

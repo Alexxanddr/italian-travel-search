@@ -4,8 +4,8 @@ export type RailOperator = "trenitalia" | "italo";
 
 export interface RailProvider {
   readonly id: RailOperator;
-  searchLocations(query: string): Promise<Location[]>;
-  searchJourneys(input: RailSearchInput): Promise<RailJourney[]>;
+  searchLocations(query: string, signal?: AbortSignal): Promise<Location[]>;
+  searchJourneys(input: RailSearchInput, signal?: AbortSignal): Promise<RailJourney[]>;
 }
 
 export type RailQuote = {
@@ -21,12 +21,12 @@ export type RailQuote = {
 
 export interface RailQuoteProvider {
   readonly id: RailOperator;
-  searchLocations(query: string): Promise<Location[]>;
-  searchQuotes(input: RailSearchInput): Promise<RailQuote[]>;
+  searchLocations(query: string, signal?: AbortSignal): Promise<Location[]>;
+  searchQuotes(input: RailSearchInput, signal?: AbortSignal): Promise<RailQuote[]>;
 }
 
 export interface RailLiveProvider {
   readonly id: RailOperator;
-  getTrainStatus(input: { trainNumber: string; serviceDate: string; origin: string }): Promise<RailLiveStatus>;
-  getStationBoard(input: { stationId: string; stationName: string; direction: "arrivals" | "departures" }): Promise<StationBoard>;
+  getTrainStatus(input: { trainNumber: string; serviceDate: string; origin: string }, signal?: AbortSignal): Promise<RailLiveStatus>;
+  getStationBoard(input: { stationId: string; stationName: string; direction: "arrivals" | "departures" }, signal?: AbortSignal): Promise<StationBoard>;
 }

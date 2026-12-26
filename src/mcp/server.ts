@@ -154,10 +154,10 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
       truncated: z.boolean(),
     }),
     annotations,
-  }, async ({ query, provider, offset, limit }) => {
+  }, async ({ query, provider, offset, limit }, { mcpReq: { signal } }) => {
     try {
       consumeSearch();
-      const result = await service.searchLocations(validateLocationQuery(query), provider);
+      const result = await service.searchLocations(validateLocationQuery(query), provider, signal);
       const total = result.locations.length;
       const output = {
         locations: result.locations.slice(offset, offset + validateResultLimit(limit)).map((location) => locationSchema.parse(location)),
@@ -194,10 +194,10 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
       truncated: z.boolean(),
     }),
     annotations,
-  }, async ({ origin, destination, date, adults, children, provider, offset, limit, snapshot, searchId }) => {
+  }, async ({ origin, destination, date, adults, children, provider, offset, limit, snapshot, searchId }, { mcpReq: { signal } }) => {
     try {
       consumeSearch();
-      const output = await snapshots.page("bus", () => service.searchJourneys(validateSearchInput({ origin, destination, date, adults, children }), provider), { snapshot, searchId, offset, limit, hasQuery: [origin, destination, date, provider, adults, children].some((value) => value !== undefined) });
+      const output = await snapshots.page("bus", () => service.searchJourneys(validateSearchInput({ origin, destination, date, adults, children }), provider, signal), { snapshot, searchId, offset, limit, hasQuery: [origin, destination, date, provider, adults, children].some((value) => value !== undefined) });
       return toolResult(output, formatPage(output, offset, output.journeys.map(formatJourney)));
     } catch (error) {
       return toolError(error);
@@ -209,10 +209,10 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
     description: "TRAINS ONLY. Use for every request involving trains or rail to find operator-aware stations. Prefer names across operators; station IDs are operator-specific.",
     inputSchema: z.object({ query: z.string(), provider: z.enum(["trenitalia", "italo"]).optional(), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(maximumResultLimit).default(defaultResultLimit) }),
     outputSchema: z.object({ locations: z.array(locationSchema), errors: z.array(providerErrorSchema), total: z.number().int().nonnegative(), truncated: z.boolean() }), annotations,
-  }, async ({ query, provider, offset, limit }) => {
+  }, async ({ query, provider, offset, limit }, { mcpReq: { signal } }) => {
     try {
       consumeSearch();
-      const result = await railService.searchLocations(validateLocationQuery(query), provider);
+      const result = await railService.searchLocations(validateLocationQuery(query), provider, signal);
       const total = result.locations.length;
       const output = { locations: result.locations.slice(offset, offset + validateResultLimit(limit)).map((location) => locationSchema.parse(location)), errors: result.errors, total, truncated: total > offset + limit };
       return toolResult(output, formatPage(output, offset, output.locations.map(({ provider: id, name, id: stationId }) => `- [${id}] ${name} — ID: ${stationId}`)));
@@ -224,10 +224,10 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
     description: "TRAINS ONLY. Requires origin, destination, and date. When the user states passenger counts, always pass adults and children explicitly. Each price is the total for those passengers; never infer discounts or convert it to a per-person price. For stable pagination start with snapshot:true; continue using only searchId, offset and limit.",
     inputSchema: z.object({ snapshot: z.boolean().default(false), searchId: z.string().optional(), origin: z.string().optional(), destination: z.string().optional(), date: z.string().optional().describe("Today or a future date in Europe/Rome, in YYYY-MM-DD format"), adults: z.number().int().min(1).max(9).optional().describe("Number of adult passengers; pass explicitly when stated by the user"), children: z.number().int().min(0).max(9).optional().describe("Number of child passengers; pass explicitly when stated by the user, including zero"), provider: z.enum(["trenitalia", "italo"]).optional(), offset: z.number().int().min(0).default(0).describe("Result offset; paginate by adding the previous limit when truncated is true"), limit: z.number().int().min(1).max(maximumResultLimit).default(defaultResultLimit) }),
     outputSchema: z.object({ coverage: coverageSchema, searchId: z.string().optional(), createdAt: z.string().optional(), expiresAt: z.string().optional(), journeys: z.array(railJourneySchema), errors: z.array(providerErrorSchema), total: z.number().int().nonnegative(), truncated: z.boolean() }), annotations,
-  }, async ({ origin, destination, date, adults, children, provider, offset, limit, snapshot, searchId }) => {
+  }, async ({ origin, destination, date, adults, children, provider, offset, limit, snapshot, searchId }, { mcpReq: { signal } }) => {
     try {
       consumeSearch();
-      const output = await snapshots.page("train", () => railService.searchJourneys(validateSearchInput({ origin, destination, date, adults, children }), provider), { snapshot, searchId, offset, limit, hasQuery: [origin, destination, date, provider, adults, children].some((value) => value !== undefined) });
+      const output = await snapshots.page("train", () => railService.searchJourneys(validateSearchInput({ origin, destination, date, adults, children }), provider, signal), { snapshot, searchId, offset, limit, hasQuery: [origin, destination, date, provider, adults, children].some((value) => value !== undefined) });
       return toolResult(output, formatPage(output, offset, output.journeys.map(formatRailJourney)));
     } catch (error) { return toolError(error); }
   });
@@ -237,13 +237,13 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
     description: "Get live status using operator, train number, service date, and origin identity. Live status may be unavailable independently of schedules.",
     inputSchema: z.object({ provider: z.enum(["trenitalia", "italo"]), trainNumber: z.string(), serviceDate: z.string(), origin: z.string() }),
     outputSchema: liveStatusSchema, annotations,
-  }, async ({ provider, trainNumber, serviceDate, origin }) => {
+  }, async ({ provider, trainNumber, serviceDate, origin }, { mcpReq: { signal } }) => {
     try {
       consumeSearch();
       const date = validateServiceDate(serviceDate);
       const adapter = railLiveProviders.find(({ id }) => id === provider);
       if (adapter === undefined) throw new AppError("LIVE_STATUS_UNAVAILABLE", `${provider} live status is disabled pending verified protocol and authorization`, 503);
-      const output = await adapter.getTrainStatus({ trainNumber: validateLocationQuery(trainNumber), serviceDate: date, origin: validateLocationQuery(origin) });
+      const output = await adapter.getTrainStatus({ trainNumber: validateLocationQuery(trainNumber), serviceDate: date, origin: validateLocationQuery(origin) }, signal);
       const status = output.cancelled === true ? "cancelled" : output.cancelled === false ? "not cancelled" : "cancellation unknown";
       return toolResult(output, `${provider} ${trainNumber.trim()}: ${status}, ${output.freshness}${output.delayMinutes === undefined ? "" : `, ${output.delayMinutes} min delay`}`);
     } catch (error) { return toolError(error); }
@@ -254,12 +254,12 @@ export function createBusMcpServer(dependencies: BusMcpDependencies = {}): McpSe
     description: "Get an operator station board with its observation timestamp. Live boards may be unavailable independently of schedules.",
     inputSchema: z.object({ provider: z.enum(["trenitalia", "italo"]), stationId: z.string(), stationName: z.string(), direction: z.enum(["arrivals", "departures"]) }),
     outputSchema: z.object({ provider: z.enum(["trenitalia", "italo"]), station: z.object({ id: z.string(), name: z.string() }), direction: z.enum(["arrivals", "departures"]), observedAt: z.string(), source: z.string(), services: z.array(z.object({ trainNumber: z.string(), scheduledTime: z.string(), delayMinutes: z.number().int().optional(), cancelled: z.boolean().optional() })) }), annotations,
-  }, async ({ provider, stationId, stationName, direction }) => {
+  }, async ({ provider, stationId, stationName, direction }, { mcpReq: { signal } }) => {
     try {
       consumeSearch();
       const adapter = railLiveProviders.find(({ id }) => id === provider);
       if (adapter === undefined) throw new AppError("LIVE_STATUS_UNAVAILABLE", `${provider} station boards are disabled pending verified protocol and authorization`, 503);
-      const output = await adapter.getStationBoard({ stationId: validateLocationQuery(stationId), stationName: validateLocationQuery(stationName), direction });
+      const output = await adapter.getStationBoard({ stationId: validateLocationQuery(stationId), stationName: validateLocationQuery(stationName), direction }, signal);
       const cancelled = output.services.filter(service => service.cancelled).map(service => service.trainNumber);
       return toolResult(output, `${output.station.name} ${direction}, observed ${output.observedAt}: ${output.services.length} services${cancelled.length ? `, cancelled: ${cancelled.join(", ")}` : ""}`);
     } catch (error) { return toolError(error); }

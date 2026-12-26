@@ -157,3 +157,12 @@ The optional web interface is in `frontend/` in this repository. Run `npm ci --p
 ## Multiarch image publication
 
 The existing container workflow publishes one OCI image index for `linux/amd64` and `linux/arm64`, using QEMU for ARM64 build steps on the amd64 GitHub runner. Both `latest` and the commit-specific tag refer to that index. The application and port layout are the same on both architectures. Verify publication with `docker buildx imagetools inspect ghcr.io/alexxanddr/italian-travel-search:latest`; the runnable platform entries must include both architectures (attestation entries may be `unknown/unknown`).
+
+## Request cancellation
+
+A closed HTTP response cancels pending provider work. MCP handlers pass the
+SDK request signal. Provider timeouts remain active independently. Italo
+polling waits are interruptible. Cleanup uses separate bounded requests when
+an anonymous token has been issued, even if the login body is malformed.
+Without a token the adapter cannot authenticate cleanup. A booking can only
+be deleted when the provider has supplied its ID.

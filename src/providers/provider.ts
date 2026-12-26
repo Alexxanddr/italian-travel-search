@@ -10,6 +10,6 @@ export interface Provider {
   readonly id: string;
   readonly status: ProviderStatus;
   readonly statusReason?: string;
-  searchLocations(query: string): Promise<Location[]>;
-  searchJourneys(input: SearchInput): Promise<Journey[]>;
+  searchLocations(query: string, signal?: AbortSignal): Promise<Location[]>;
+  searchJourneys(input: SearchInput, signal?: AbortSignal): Promise<Journey[]>;
 }

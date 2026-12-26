@@ -32,3 +32,9 @@ export async function responseJson(response: Response, label: string, maximumByt
   try { return JSON.parse(text); }
   catch { throw new AppError("INCOMPATIBLE_RESPONSE", `Invalid ${label} response`, 502); }
 }
+
+export function requestSignal(signal: AbortSignal | undefined | null, timeoutMs: number): AbortSignal {
+  signal?.throwIfAborted();
+  const deadline = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, deadline]) : deadline;
+}
