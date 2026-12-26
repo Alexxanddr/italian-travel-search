@@ -255,3 +255,35 @@ test('Back during cooldown restores the query and refresh waits for the real win
   await expect(page.locator('.trip')).toHaveCount(1);
   expect(requests.at(-1)?.searchParams.get('origin')).toBe('Roma');
 });
+
+test('keeps focus and creates each of 151 paged cards once', async ({ page }) => {
+  await mock(page);
+  const trips = Array.from({ length: 151 }, (_, index) => bus(index));
+  let held: Route | undefined;
+  await page.route('**/api/journeys?**', route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    if (offset === 50) { held = route; return; }
+    return route.fulfill({ json: snapshot(trips, offset) });
+  });
+  await page.addInitScript(() => {
+    let count = 0;
+    new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node instanceof HTMLElement && node.matches('article.trip')) count++;
+      }
+      document.documentElement.dataset.cards = String(count);
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto(share({ mode: 'bus' }));
+  await expect(page.locator('.trip')).toHaveCount(50);
+  await page.locator('.trip summary').first().click();
+  await page.locator('.coverage summary').click();
+  await page.locator('.suggestion').first().focus();
+  await expect.poll(() => !!held).toBe(true);
+  await held!.fulfill({ json: snapshot(trips, 50) });
+  await expect(page.locator('.trip')).toHaveCount(151);
+  await expect(page.locator('.suggestion').first()).toBeFocused();
+  await expect(page.locator('.coverage')).toHaveAttribute('open');
+  await expect(page.locator('.trip details').first()).toHaveAttribute('open');
+  await expect(page.locator('html')).toHaveAttribute('data-cards', '151');
+});

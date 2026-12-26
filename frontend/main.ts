@@ -120,22 +120,52 @@ function renderTrip(trip: Trip): string {
       return `${previous ? `<li class="connection">Cambio: ${wait} min · ${escape(previous.destination.name)}${previous.destination.name !== leg.origin.name ? ` / ${escape(leg.origin.name)}` : ''}</li>` : ''}<li><strong>${leg.transportMode === 'urban_transfer' || leg.trainNumber === 'UB' ? 'Trasferimento urbano' : `${leg.operator ? escape(names[leg.operator]) + ' · ' : ''}Treno ${escape(leg.trainNumber)}`}</strong><p>${escape(leg.origin.name)} (${clock(leg.departure)}, ${day(leg.departure)}) → ${escape(leg.destination.name)} (${clock(leg.arrival)}, ${day(leg.arrival)})</p>${leg.description ? `<p>${escape(leg.description)}</p>` : ''}${leg.includedInPrice === false ? '<p class="excluded">Escluso dal prezzo</p>' : leg.transportMode === 'urban_transfer' && leg.includedInPrice === undefined ? '<p>Inclusione nel prezzo non dichiarata</p>' : ''}</li>`;
     }).join('')}</ol>` : '<p>Il servizio non fornisce il dettaglio delle tratte bus né il numero di cambi.</p>'}<p>${escape(provenance)}</p>${train?.price?.fareName ? `<p>Tariffa comunicata: ${escape(train.price.fareName)}${train.price.travelClass ? ` · ${escape(train.price.travelClass)}` : ''}</p>` : ''}${'fare' in data && data.fare ? `<p>Tariffa comunicata: ${escape(data.fare)}</p>` : ''}<p>Partenza: ${day(data.departure)}. Tutti gli orari sono in Europe/Rome.</p><p>Prezzo e disponibilità possono cambiare. Conferma passeggeri, importi e condizioni sul sito ufficiale.</p></div></details></article>`;
 }
+// A snapshot appends immutable trips. Reuse their DOM while filtering and paging.
+const cards = new WeakMap<Trip, { node: HTMLElement; elapsed: boolean }>();
+let previousSuggestions: string | undefined;
+function updateCards(list: HTMLElement, ordered: Trip[]) {
+  const focused = list.querySelector<HTMLElement>(':focus');
+  const nodes = ordered.map(trip => {
+    const cached = cards.get(trip), elapsed = departed(trip);
+    if (cached && cached.elapsed === elapsed) return cached.node;
+    const template = document.createElement('template');
+    template.innerHTML = renderTrip(trip);
+    const node = template.content.firstElementChild as HTMLElement;
+    if (cached?.node.querySelector('details')?.open) node.querySelector('details')!.open = true;
+    cards.set(trip, { node, elapsed });
+    return node;
+  });
+  const retained = new Set<Element>(nodes);
+  for (const old of [...list.children]) if (!retained.has(old)) old.remove();
+  let next = list.firstElementChild;
+  for (const node of nodes) {
+    if (node !== next) list.insertBefore(node, next);
+    else next = next.nextElementSibling;
+  }
+  if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+}
+
 function renderComparison() {
   // A filter reset or clock tick must not reopen a suspended search.
   if ($('#comparison').hidden) return;
   const all = trips(), filtered = filterTrips(all, readFilters()), complete = coverageComplete();
   $('#result-count').textContent = `${filtered.length} ${filtered.length === 1 ? 'soluzione visibile' : 'soluzioni visibili'}`;
   $('#sort-note').textContent = `${complete ? 'Ordinamento su tutti i risultati restituiti.' : 'Confronto parziale: filtri e ordinamento valgono solo sui risultati caricati.'}${$<HTMLSelectElement>('#sort').value === 'price' ? ' Totali treno ordinati per valuta e importo. Bus, prezzi mancanti e trasferimenti esclusi seguono senza classifica di prezzo.' : ''}`;
-  const open = new Set([...document.querySelectorAll<HTMLDetailsElement>('details[data-trip][open]')].map(e => e.dataset.trip));
   const list = $('#trip-list');
-  const focused = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : undefined;
-  const focusedTrip = focused?.closest('article')?.id;
-  const focusedControl = focused?.tagName === 'SUMMARY' ? 'summary' : focused?.closest('a') ? 'a.booking' : undefined;
-  list.innerHTML = filtered.length ? sortTrips(filtered, $<HTMLSelectElement>('#sort').value).map(renderTrip).join('') : `<div class="empty"><h3>${all.length ? 'Nessuna soluzione con questi filtri' : running ? 'Stiamo cercando le tue partenze…' : complete ? 'Nessuna disponibilità restituita' : 'La ricerca non è completa'}</h3><p>${all.length ? 'Prova ad ampliare gli orari o ad azzerare i filtri.' : running ? 'Le soluzioni appariranno appena disponibili.' : complete ? 'Prova un’altra data o una tratta diversa.' : 'Gli errori non dimostrano che non esistano viaggi. Controlla gli avvisi e riprova.'}</p></div>`;
-  for (const details of list.querySelectorAll<HTMLDetailsElement>('details[data-trip]')) details.open = open.has(details.dataset.trip);
-  if (focusedTrip && focusedControl) document.getElementById(focusedTrip)?.querySelector<HTMLElement>(focusedControl)?.focus({ preventScroll: true });
+  if (filtered.length) updateCards(list, sortTrips(filtered, $<HTMLSelectElement>('#sort').value));
+  else list.innerHTML = `<div class="empty"><h3>${all.length ? 'Nessuna soluzione con questi filtri' : running ? 'Stiamo cercando le tue partenze…' : complete ? 'Nessuna disponibilità restituita' : 'La ricerca non è completa'}</h3><p>${all.length ? 'Prova ad ampliare gli orari o ad azzerare i filtri.' : running ? 'Le soluzioni appariranno appena disponibili.' : complete ? 'Prova un’altra data o una tratta diversa.' : 'Gli errori non dimostrano che non esistano viaggi. Controlla gli avvisi e riprova.'}</p></div>`;
   const picks = suggestions(filtered);
-  $('#suggestions').innerHTML = picks.length ? `<div class="suggestion-heading"><h2>Scegli il tuo viaggio</h2><span>${complete ? 'Tra i risultati visibili' : 'Indicazioni provvisorie · confronto incompleto'}</span></div><div class="suggestion-list">${picks.map(p => `<a class="suggestion" href="#trip-${escape(key(p.trip))}"><span>${p.label}</span><strong>${p.label === 'Veloce' ? duration(p.trip.data.durationMinutes) : escape(money(p.trip))}</strong><small>${escape(names[p.trip.data.provider] ?? p.trip.data.provider)} · ${clock(p.trip.data.departure)}</small><p>${p.reason}</p></a>`).join('')}</div><p class="muted">Fino a tre suggerimenti distinti, solo tra soluzioni con disponibilità segnalata. Prezzi confrontati soltanto per totali treno nella stessa valuta, senza trasferimenti esclusi.</p>` : '';
+  const panel = $('#suggestions');
+  const current = panel.querySelector('a:focus')?.getAttribute('href');
+  const markup = picks.length ? `<div class="suggestion-heading"><h2>Scegli il tuo viaggio</h2><span>${complete ? 'Tra i risultati visibili' : 'Indicazioni provvisorie · confronto incompleto'}</span></div><div class="suggestion-list">${picks.map(p => `<a class="suggestion" href="#trip-${escape(key(p.trip))}"><span>${p.label}</span><strong>${p.label === 'Veloce' ? duration(p.trip.data.durationMinutes) : escape(money(p.trip))}</strong><small>${escape(names[p.trip.data.provider] ?? p.trip.data.provider)} · ${clock(p.trip.data.departure)}</small><p>${p.reason}</p></a>`).join('')}</div><p class="muted">Fino a tre suggerimenti distinti, solo tra soluzioni con disponibilità segnalata. Prezzi confrontati soltanto per totali treno nella stessa valuta, senza trasferimenti esclusi.</p>` : '';
+  if (markup !== previousSuggestions) {
+    panel.innerHTML = markup;
+    previousSuggestions = markup;
+    if (current) {
+      const links = [...panel.querySelectorAll('a')];
+      (links.find(link => link.getAttribute('href') === current) ?? links[0])?.focus({ preventScroll: true });
+    }
+  }
 }
 function render() {
   if (!active) return;
@@ -151,7 +181,15 @@ function render() {
   const currencies = [...new Set(all.flatMap(t => t.data.price?.currency ?? []))].sort();
   const currency = $<HTMLSelectElement>('[name="currency"]');
   for (const code of currencies) if (![...currency.options].some(o => o.value === code)) currency.add(new Option(code, code));
-  $('#coverage').innerHTML = `<details class="coverage" ${states.some(s => s.status === 'error' || s.status === 'expired') ? 'open' : ''}><summary>Copertura della ricerca · ${states.filter(s => s.status === 'complete').length}/${states.length} operatori completati</summary><ul>${states.map(s => `<li><strong>${escape(names[s.provider] ?? s.provider)}</strong>${s.route ? `<p class="resolved-route">${escape(s.route)}</p>` : ''}<span>${s.status === 'queued' ? 'In attesa' : s.status === 'loading' ? 'Caricamento' : s.status === 'expired' ? 'Snapshot scaduto' : s.status === 'error' ? 'Confronto incompleto' : 'Completato'} · ${s.trips.length} / ${s.total ?? '?'} risultati</span>${s.errors.map(e => `<p class="${e.code === 'NO_JOURNEYS' ? '' : 'error'}">${escape(errorMessage(e.code))} <small>(${escape(e.code)})</small></p>`).join('')}${s.createdAt ? `<small>Snapshot creato ${observation(s.createdAt)}; cache fino a ${clock(s.expiresAt!)}. La scadenza non indica la validità commerciale dei prezzi.</small>` : ''}</li>`).join('')}</ul></details>`;
+  const coverage = $('#coverage');
+  if (!coverage.childElementCount) coverage.innerHTML = '<details class="coverage"><summary></summary><ul></ul></details>';
+  const details = $<HTMLDetailsElement>('.coverage');
+  if (!details.dataset.alert && states.some(s => s.status === 'error' || s.status === 'expired')) {
+    details.open = true;
+    details.dataset.alert = 'true';
+  }
+  $('.coverage summary').textContent = `Copertura della ricerca · ${states.filter(s => s.status === 'complete').length}/${states.length} operatori completati`;
+  $('.coverage ul').innerHTML = `${states.map(s => `<li><strong>${escape(names[s.provider] ?? s.provider)}</strong>${s.route ? `<p class="resolved-route">${escape(s.route)}</p>` : ''}<span>${s.status === 'queued' ? 'In attesa' : s.status === 'loading' ? 'Caricamento' : s.status === 'expired' ? 'Snapshot scaduto' : s.status === 'error' ? 'Confronto incompleto' : 'Completato'} · ${s.trips.length} / ${s.total ?? '?'} risultati</span>${s.errors.map(e => `<p class="${e.code === 'NO_JOURNEYS' ? '' : 'error'}">${escape(errorMessage(e.code))} <small>(${escape(e.code)})</small></p>`).join('')}${s.createdAt ? `<small>Snapshot creato ${observation(s.createdAt)}; cache fino a ${clock(s.expiresAt!)}. La scadenza non indica la validità commerciale dei prezzi.</small>` : ''}</li>`).join('')}`;
   renderComparison();
 }
 function updateRateLimit() {
@@ -171,6 +209,8 @@ async function search(query: Query, push: boolean) {
   if (running && active && queryString(query) === queryString(active)) return;
   controller?.abort(); const current = ++generation; controller = new AbortController();
   lookups.forEach(l => l.cancel()); lookupController.abort(); lookupController = new AbortController(); lookupCache.clear();
+  $('#coverage').replaceChildren();
+  previousSuggestions = undefined;
   active = { ...query }; states = []; running = !blocked;
   if (push) history.pushState(null, '', `?${queryString(query)}`);
   $('#initial-state').hidden = true;

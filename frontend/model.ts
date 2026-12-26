@@ -13,17 +13,21 @@ export function resolveRailLocation(locations: Location[], provider: string, que
   return matches.length === 1 ? matches[0] : undefined;
 }
 export const names: Record<string, string> = { itabus: 'Itabus', salemi: 'Autoservizi Salemi', federico: 'Autolinee Federico', marinobus: 'MarinoBus', flixbus: 'FlixBus', trenitalia: 'Trenitalia', italo: 'Italo' };
-const parts = (value: string | number | Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+const dateParts = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' });
+const timeFormat = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
+const dayFormat = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'short', year: 'numeric' });
+const amountFormat = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const parts = (value: string | number | Date) => dateParts.format(new Date(value));
 export const romeDate = (value: string | number | Date = Date.now()) => parts(value);
-export const clock = (value: string) => new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
-export const day = (value: string) => new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(value.length === 10 ? `${value}T12:00:00+01:00` : value));
+export const clock = (value: string) => timeFormat.format(new Date(value));
+export const day = (value: string) => dayFormat.format(new Date(value.length === 10 ? `${value}T12:00:00+01:00` : value));
 export const observation = (value: string) => `${day(value)}, ${clock(value)}`;
 export const duration = (minutes: number) => `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
 export const rail = (trip: Trip): RailJourney | undefined => trip.mode === 'train' ? trip.data as RailJourney : undefined;
 export const key = (trip: Trip) => `${trip.mode}:${trip.data.provider}:${'journeyId' in trip.data ? trip.data.journeyId : trip.data.tripId}`;
 export function money(trip: Trip): string {
   const price = trip.data.price;
-  return price === null ? 'Non disponibile' : `${new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(price.amount)} ${price.currency}`;
+  return price === null ? 'Non disponibile' : `${amountFormat.format(price.amount)} ${price.currency}`;
 }
 export function safeBookingUrl(value: string | undefined): string | undefined {
   if (!value) return undefined;
