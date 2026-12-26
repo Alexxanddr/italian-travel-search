@@ -317,3 +317,34 @@ test('filters survive rotation and long labels fit at 320px with readable bookin
     expect(contrast).toBeGreaterThanOrEqual(4.5);
   }
 });
+
+test('autocomplete ignores late results after Tab, wraps from no selection and cancels on swap', async ({ page }) => {
+  const requests = await mock(page);
+  await page.goto('/');
+  await page.getByText('Bus', { exact: true }).first().click();
+  const field = page.locator('#origin');
+  await field.fill('Ro');
+  await field.press('Tab');
+  await page.clock.fastForward(500);
+  expect(requests).toHaveLength(0);
+  let held: Route | undefined;
+  await page.route('**/api/locations?**', route => { held = route; }, { times: 1 });
+  await field.fill('Rom');
+  await expect.poll(() => !!held).toBe(true);
+  await field.press('Tab');
+  await held!.fulfill({ json: railLocations('Roma') });
+  await page.waitForLoadState('networkidle');
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
+  await field.fill('Roma');
+  await expect(page.locator('#origin-options [role=option]')).toHaveCount(2);
+  await field.press('ArrowUp');
+  await expect(field).toHaveAttribute('aria-activedescendant', 'origin-option-1');
+  await field.press('ArrowDown');
+  await field.press('Enter');
+  await expect(field).toHaveValue('Roma');
+  await field.fill('Roma T');
+  await page.locator('[data-swap]').click();
+  await page.clock.fastForward(500);
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#destination')).toHaveValue('Roma T');
+});

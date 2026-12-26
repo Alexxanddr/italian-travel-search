@@ -78,13 +78,14 @@ function setupAutocomplete(input: HTMLInputElement) {
     if (event.key === 'Escape') { cancel(); return; }
     if (options.hidden) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault(); selected = (selected + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      event.preventDefault(); selected = event.key === 'ArrowDown' ? (selected + 1) % items.length
+        : selected <= 0 ? items.length - 1 : selected - 1;
       for (const [index, option] of [...options.children].entries()) option.setAttribute('aria-selected', String(index === selected));
       input.setAttribute('aria-activedescendant', `${input.id}-option-${selected}`); options.children[selected]?.scrollIntoView({ block: 'nearest' });
     } else if (event.key === 'Enter' && selected >= 0) { event.preventDefault(); choose(selected); }
-    else if (event.key === 'Tab') close();
+    else if (event.key === 'Tab') cancel();
   });
-  input.addEventListener('blur', close);
+  input.addEventListener('blur', cancel);
 }
 for (const name of ['origin', 'destination']) setupAutocomplete(field(name));
 for (const radio of form.querySelectorAll('[name="mode"]')) radio.addEventListener('change', () => { lookups.forEach(l => l.cancel()); applyMode(); });
