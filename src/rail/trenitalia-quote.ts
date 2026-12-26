@@ -42,17 +42,15 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
       const solutions = array(data.solutions);
       let nextDay = false;
       for (const entry of solutions) {
-        const solution = object(object(entry).solution), id = optionalString(solution.id) ?? `${solution.departureTime}-${solution.arrivalTime}`;
+        const solution = object(object(entry).solution);
         const departureDay = romeDay(requiredString(solution.departureTime));
         if (departureDay > input.date) { nextDay = true; continue; }
         if (departureDay < input.date) continue;
-        if (seen.has(id)) continue;
-        seen.add(id);
         const status = optionalString(solution.status), price = optionalObject(solution.price);
         const amount = fareAmount(price.amount);
         const nodes = array(solution.nodes).map(object);
         const trainNumbers = nodes.map((node) => trainNumber(object(node.train)));
-        quotes.push({
+        const quote: RailQuote = {
           trainNumbers,
           departure: requiredString(solution.departureTime), arrival: requiredString(solution.arrivalTime), available: status === "SALEABLE",
           price: status === "SALEABLE" && amount !== null && price.currency != null && price.hideAmount !== true
@@ -75,12 +73,18 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
               arrival: requiredString(node.arrivalTime),
             };
           }),
-        });
+        };
+        validateQuote(quote);
+        const id = optionalString(solution.id)?.trim();
+        const identity = id ? "id:" + id : JSON.stringify(quote.legs.map(leg =>
+          [leg.trainNumber, leg.origin.id, leg.destination.id, leg.departure, leg.arrival]));
+        if (seen.has(identity)) continue;
+        seen.add(identity);
+        quotes.push(quote);
       }
       if (solutions.length < 10 || nextDay) break;
       if (offset === 90) throw new AppError("QUOTE_UNAVAILABLE", "Trenitalia quote result exceeded the pagination safety limit", 503);
     }
-    quotes.forEach(validateQuote);
     this.#cache.set(key, quotes);
     return quotes;
   }

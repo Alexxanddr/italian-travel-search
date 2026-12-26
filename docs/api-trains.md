@@ -46,7 +46,7 @@ service routes. They require no customer account or API key in this deployment.
 | Capability | Method and endpoint | Session behavior |
 |---|---|---|
 | Trenitalia stations | `GET https://www.lefrecce.it/Channels.Website.BFF.WEB/website/locations/search?name=…&limit=10` | Anonymous |
-| Trenitalia journeys/prices | `POST …/website/ticket/solutions` | Anonymous; pages of 10, offsets `0..90`, deduplicated by solution ID |
+| Trenitalia journeys/prices | `POST …/website/ticket/solutions` | Anonymous; pages of 10, offsets `0..90`, deduplicated by solution ID or the ordered train, stop and timestamp sequence when absent |
 | Trenitalia status | ViaggiaTreno `cercaNumeroTrenoTrenoAutocomplete/{number}` then `andamentoTreno/{originCode}/{number}/{epoch}` | Anonymous; candidate must match date and origin |
 | Trenitalia board | ViaggiaTreno `autocompletaStazione/{name}` then `arrivi` or `partenze` | Anonymous |
 | Italo anonymous login | `POST https://biglietti.italotreno.com/api/login` | Creates a short-lived anonymous bearer session |

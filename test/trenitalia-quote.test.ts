@@ -100,3 +100,16 @@ test("recovers immediately from an empty leg list without poisoning the quote ca
   nodes.push({ origin: "Roma", destination: "Milano", departureTime, arrivalTime, train: { name: "1000" } });
   assert.equal((await source.searchJourneys(query))[0]?.legs.length, 1);
 });
+
+test("keeps simultaneous trains without IDs, deduplicates repeats and rejects overlapping legs", async () => {
+  const departureTime = "2026-11-10T09:00:00+01:00", arrivalTime = "2026-11-10T10:00:00+01:00";
+  const solution = (name: string) => ({ solution: { departureTime, arrivalTime, nodes: [
+    { origin: "Roma", destination: "Milano", departureTime, arrivalTime, train: { name } },
+  ] } });
+  const solutions = [solution("1000"), solution("2000"), solution("1000")];
+  const search = () => new TrenitaliaQuoteProvider(async () => Response.json({ solutions }))
+    .searchQuotes({ ...input, origin: "IT::StopPlace:1", destination: "IT::StopPlace:2" });
+  assert.deepEqual((await search()).map(q => q.trainNumbers), [["1000"], ["2000"]]);
+  solutions[0]!.solution.nodes.push({ ...solutions[0]!.solution.nodes[0]!, departureTime: "2026-11-10T09:45:00+01:00" });
+  await assert.rejects(search(), { code: "INCOMPATIBLE_RESPONSE" });
+});

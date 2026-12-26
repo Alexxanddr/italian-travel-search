@@ -7,6 +7,14 @@ export function validateQuote(quote: RailQuote): asserts quote is RailQuote & { 
     throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid rail quote timing or price", 502);
   }
   if (quote.legs === undefined || quote.legs.length === 0) throw new AppError("INCOMPATIBLE_RESPONSE", "Rail quote has no usable journey legs", 502);
+  let previousArrival = Date.parse(quote.departure);
+  for (const leg of quote.legs) {
+    const departure = Date.parse(leg.departure), arrival = Date.parse(leg.arrival);
+    if (!Number.isFinite(departure) || !Number.isFinite(arrival) || departure < previousArrival || arrival < departure || arrival > Date.parse(quote.arrival)) {
+      throw new AppError("INCOMPATIBLE_RESPONSE", "Invalid rail leg chronology", 502);
+    }
+    previousArrival = arrival;
+  }
 }
 
 export class LiveRailProvider implements RailProvider {
