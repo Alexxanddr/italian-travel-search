@@ -193,3 +193,36 @@ test('minimal total search and dark theme preserve the native Italo partner conn
   await expect(italo.locator('.fare')).toContainText('22,60 EUR');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
+
+test('fragment navigation preserves filters, details and focus without API requests', async ({ page }) => {
+  const requests = await mock(page);
+  await page.goto(share());
+  await expect(page.locator('#search-status')).toContainText('Ricerca completata');
+  const count = requests.length;
+  await openFilters(page);
+  const mode = page.locator('#filters [name=mode]');
+  await mode.selectOption('train');
+  await page.locator('#sort').selectOption('price');
+  await page.locator('.trip summary').first().click();
+  const pick = page.locator('a.suggestion').filter({ hasText: 'Economico' });
+  const href = await pick.getAttribute('href');
+  await pick.click();
+  const target = page.locator('article:target');
+  await expect(target).toBeFocused();
+  await expect(target).toBeInViewport();
+  await page.locator('a[href="#how"]').click();
+  await expect(page.locator('#how summary')).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.hash === href);
+  await expect(target).toBeFocused();
+  await page.goForward();
+  await expect(page.locator('#how summary')).toBeFocused();
+  await page.locator('a.skip').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#results')).toBeFocused();
+  await expect(mode).toHaveValue('train');
+  await expect(page.locator('#sort')).toHaveValue('price');
+  await expect(page.locator('.trip')).toHaveCount(2);
+  await expect(page.locator('.trip details[open]')).toHaveCount(1);
+  expect(requests).toHaveLength(count);
+});

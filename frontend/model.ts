@@ -40,8 +40,8 @@ export function readQuery(search: string, now = Date.now()): Query {
 }
 export function queryString(query: Query): string {
   const params = new URLSearchParams();
-  for (const [name, value] of Object.entries(query)) {
-    params.set(name, String(value));
+  for (const name of ['mode', 'origin', 'destination', 'date', 'adults', 'children'] as const) {
+    params.set(name, String(query[name]));
   }
   return params.toString();
 }

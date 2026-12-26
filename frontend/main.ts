@@ -110,7 +110,7 @@ function renderTrip(trip: Trip): string {
   if (excluded) warning.push('Trasferimento urbano escluso dal prezzo. Costo aggiuntivo non stimato.');
   const provenance = train ? `${train.price?.source ?? train.timetableSource.source} · osservato il ${observation(train.price?.observedAt ?? train.timetableSource.publishedAt)}` : `${names[data.provider] ?? data.provider} · data di osservazione non fornita dal servizio`;
   const stopLabel = (stop: Trip['data']['origin']) => `${escape(stop.name)}${'address' in stop && stop.address ? `<small>${escape(stop.address)}</small>` : ''}`;
-  return `<article class="trip" id="trip-${escape(key(trip))}">
+  return `<article class="trip" tabindex="-1" id="trip-${escape(key(trip))}">
     <div class="trip-heading"><span class="operator">${escape(operatorLabel)}</span><span class="transport ${trip.mode}">${trip.mode === 'bus' ? 'Bus' : 'Treno'}</span><span class="availability ${data.available === false ? 'unavailable' : ''}">${data.available === true ? 'Disponibilità segnalata' : data.available === false ? 'Non disponibile' : 'Disponibilità non confermata'}</span></div>
     <div class="trip-main"><div class="endpoint"><time datetime="${escape(data.departure)}">${clock(data.departure)}</time><span>${stopLabel(data.origin)}</span></div><div class="journey-line"><strong>${duration(data.durationMinutes)}</strong><span aria-hidden="true"></span><small>${train ? train.changes === 0 ? 'Nessun cambio' : `${train.changes} ${train.changes === 1 ? 'cambio' : 'cambi'}` : 'Cambi non dichiarati'}</small></div><div class="endpoint"><time datetime="${escape(data.arrival)}">${arrival(trip)}</time><span>${stopLabel(data.destination)}</span></div><div class="fare"><strong>${escape(money(trip))}</strong><small>${train ? `${excluded ? 'Tariffa ferroviaria' : 'Totale'} · adulti ${active!.adults}, bambini ${active!.children}` : 'Base passeggeri non dichiarata'}</small>${excluded ? '<small class="excluded">Trasferimento urbano escluso dal prezzo</small>' : ''}${booking ? `<a class="booking" href="${escape(booking)}" target="_blank" rel="noopener noreferrer">${data.available === false ? 'Verifica sul sito' : 'Vai al sito ufficiale'} <span aria-hidden="true">↗</span><span class="sr-only"> di ${escape(names[data.provider] ?? data.provider)}, nuova scheda</span></a>` : '<span class="muted">Link non disponibile</span>'}</div></div>
     ${warning.length ? `<div class="warnings" role="note">${[...new Set(warning)].map(w => `<p>${escape(w)}</p>`).join('')}</div>` : ''}
@@ -178,14 +178,31 @@ async function search(query: Query, push: boolean) {
   summary.innerHTML = `<div><strong>${escape(route)}</strong><span>${day(query.date)} · adulti ${query.adults}, bambini ${query.children} · sola andata</span></div><button type="button" id="restart" class="text-button">Aggiorna ricerca</button>`;
   render(); $('#results').focus({ preventScroll: true });
   await runSearch(api, query, controller.signal, next => { if (generation === current) { states = next; render(); updateRateLimit(); } });
-  if (generation === current) { running = false; render(); updateRateLimit(); }
+  if (generation === current) { running = false; render(); updateRateLimit(); if (location.hash) focusFragment(); }
 }
 form.addEventListener('submit', event => { event.preventDefault(); void search(fromForm(), true); });
 $('#search-summary').addEventListener('click', event => { if ((event.target as Element).closest('#restart') && active) void search(active, false); });
 filtersForm.addEventListener('input', renderComparison);
 filtersForm.addEventListener('reset', () => setTimeout(() => { (filtersForm.elements.namedItem('future') as HTMLInputElement).checked = active?.date === romeDate(); if (active) renderComparison(); }, 0));
 $('#sort').addEventListener('change', renderComparison);
-window.addEventListener('popstate', () => { const query = readQuery(location.search); fillForm(query); if (validQuery(query)) void search(query, false); else { controller?.abort(); generation++; active = undefined; running = false; states = []; $('#comparison').hidden = true; $('#search-summary').hidden = true; $('#initial-state').hidden = false; for (const id of ['search-status','coverage','suggestions']) $(`#${id}`).innerHTML = ''; } });
+function focusFragment() {
+  const target = location.hash === '#how' ? $('#how summary')
+    : location.hash === '#results' ? $('#results')
+    : document.querySelector<HTMLElement>('#trip-list article:target');
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: 'nearest' });
+}
+window.addEventListener('hashchange', focusFragment);
+window.addEventListener('popstate', () => {
+  const query = readQuery(location.search);
+  if (active && queryString(query) === queryString(active)) return;
+  if (!active && !location.search) return;
+  fillForm(query);
+  if (validQuery(query)) { void search(query, false); return; }
+  controller?.abort(); generation++; active = undefined; running = false; states = [];
+  $('#comparison').hidden = true; $('#search-summary').hidden = true; $('#initial-state').hidden = false;
+  for (const id of ['search-status','coverage','suggestions']) $(`#${id}`).innerHTML = '';
+});
 fillForm(readQuery(location.search)); field('date').min = romeDate();
 $<HTMLDetailsElement>('#filter-panel').open = !matchMedia('(max-width: 700px)').matches;
 if (location.search) void search(fromForm(), false);
