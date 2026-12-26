@@ -147,5 +147,6 @@ export async function runSearch(api: Api, query: Query, signal: AbortSignal, upd
 export const errorMessage = (code: string) => ({
   NO_JOURNEYS: 'Nessun viaggio restituito per questa tratta e data.', UNKNOWN_LOCATION: 'Località non riconosciuta: usa un nome esatto dai suggerimenti.', AMBIGUOUS_LOCATION: 'Stazione ambigua: scegli una stazione precisa.',
   RATE_LIMITED: 'Limite di richieste raggiunto. Attendi prima di riprovare.', SEARCH_EXPIRED: 'Risultati scaduti. Aggiorna la ricerca per controllare di nuovo questo operatore.',
+  UPSTREAM_TIMEOUT: 'L’operatore non ha risposto in tempo.', RESPONSE_TOO_LARGE: 'La risposta dell’operatore supera il limite consentito.',
   SEARCH_TOO_LARGE: 'Troppi risultati per una ricerca salvata. Scegli fermate o stazioni più precise.', INVALID_INPUT: 'Controlla località, data e passeggeri.', INCOMPATIBLE_RESPONSE: 'La risposta non è leggibile. Riprova più tardi.',
 } as Record<string, string>)[code] ?? 'Operatore temporaneamente non disponibile. Gli altri risultati restano consultabili.';

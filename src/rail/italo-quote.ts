@@ -6,7 +6,7 @@ import { offsetRomeDateTime } from "./time.ts";
 import type { RailQuote, RailQuoteProvider } from "./provider.ts";
 import { InFlight, TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
-import { requestSignal, responseJson } from "../upstream.ts";
+import { checkTimeout, discardBody, requestSignal, responseJson } from "../upstream.ts";
 import { euroFare, fareAmount } from "../fares.ts";
 
 const api = "https://api-biglietti.italotreno.com/api/v1/";
@@ -64,7 +64,8 @@ export class ItaloQuoteProvider implements RailQuoteProvider {
         if (pollAfter > 0) await delay(Math.min(pollAfter, Math.max(0, deadline - Date.now())), undefined, { signal });
         if (Date.now() >= deadline) break;
         const response = await this.raw(`${api}booking/status/${encodeURIComponent(operationId)}`, { headers, signal: requestSignal(signal, Math.max(1, deadline - Date.now())) }, true);
-        if (response.status === 202 || response.status >= 500) { await response.body?.cancel(); continue; }
+        if (response.status === 202) { await discardBody(response); continue; }
+        if (response.status >= 500) continue;
         result = object(await responseJson(response, "Italo quote"));
         break;
       }
@@ -77,8 +78,8 @@ export class ItaloQuoteProvider implements RailQuoteProvider {
       return quotes;
     } finally {
       if (headers.authorization) await Promise.allSettled([
-        ...(bookingId === undefined ? [] : [this.raw(`${api}booking/${encodeURIComponent(bookingId)}`, { method: "DELETE", headers, body: "{}" }).then((response) => response.body?.cancel())]),
-        this.raw(`${api}working-sessions`, { method: "DELETE", headers }).then((response) => response.body?.cancel()),
+        ...(bookingId === undefined ? [] : [this.raw(`${api}booking/${encodeURIComponent(bookingId)}`, { method: "DELETE", headers, body: "{}" }).then(discardBody)]),
+        this.raw(`${api}working-sessions`, { method: "DELETE", headers }).then(discardBody),
       ]);
     }
   }
@@ -88,7 +89,8 @@ export class ItaloQuoteProvider implements RailQuoteProvider {
     let response: Response;
     const signal = requestSignal(init.signal, 8_000);
     try { response = await this.#fetch(url, { ...init, signal }); }
-    catch { throw new AppError("QUOTE_UNAVAILABLE", "Italo quote request failed", 503); }
+    catch (error) { checkTimeout(error); throw new AppError("QUOTE_UNAVAILABLE", "Italo quote request failed", 503); }
+    if (!response.ok) await discardBody(response);
     if (response.status === 429) throw new AppError("RATE_LIMITED", "Italo quote rate limit reached", 429);
     if (!response.ok && response.status !== 202 && !(allowServerError && response.status >= 500)) throw new AppError("QUOTE_UNAVAILABLE", `Italo quote returned HTTP ${response.status}`, 503);
     return response;

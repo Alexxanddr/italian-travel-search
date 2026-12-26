@@ -23,7 +23,7 @@ test("cancels oversized streamed responses without exposing upstream data", asyn
     pull(controller) { controller.enqueue(new TextEncoder().encode("private-upstream-body")); },
     cancel() { cancelled = true; },
   }));
-  await assert.rejects(responseJson(response, "synthetic", 10), (error: unknown) => error instanceof AppError && error.code === "INCOMPATIBLE_RESPONSE" && !error.message.includes("private-upstream-body"));
+  await assert.rejects(responseJson(response, "synthetic", 10), (error: unknown) => error instanceof AppError && error.code === "RESPONSE_TOO_LARGE" && !error.message.includes("private-upstream-body"));
   assert.equal(cancelled, true);
   assert.deepEqual(await responseJson(Response.json({ ok: true }), "synthetic"), { ok: true });
 });
@@ -52,4 +52,25 @@ test("accepts today across Italian midnight and DST boundaries, but rejects past
   for (const date of ["2027-02-29", "2026-11-31", "2026-13-01", "2026-11-5"]) {
     assert.throws(() => validateSearchInput({ ...input, date }, new Date("2026-11-05T12:00:00Z")), /real date/);
   }
+});
+
+test("distinguishes deadline, interrupted body, oversized data and malformed JSON safely", async () => {
+  for (const [name, code] of [["TimeoutError", "UPSTREAM_TIMEOUT"], ["Error", "PROVIDER_UNAVAILABLE"]]) {
+    const body = new ReadableStream({ start(controller) { controller.error(new DOMException("private", name)); } });
+    await assert.rejects(responseJson(new Response(body), "test"), (error: unknown) =>
+      error instanceof AppError && error.code === code && !error.message.includes("private"));
+  }
+  await assert.rejects(responseJson(new Response("bad json"), "test"), { code: "INCOMPATIBLE_RESPONSE" });
+  await assert.rejects(responseJson(new Response("{}", { headers: { "content-length": "500" } }), "test", 4), { code: "RESPONSE_TOO_LARGE" });
+});
+
+test("discards error bodies and preserves provider rate limits and connection timeouts", async () => {
+  const { ItabusProvider } = await import("../src/providers/itabus.ts");
+  for (const status of [429, 503]) {
+    let cancelled = false;
+    const provider = new ItabusProvider(async () => new Response(new ReadableStream({ cancel() { cancelled = true; } }), { status }));
+    await assert.rejects(provider.searchLocations("Roma"), { code: status === 429 ? "RATE_LIMITED" : "PROVIDER_UNAVAILABLE" });
+    assert.equal(cancelled, true);
+  }
+  await assert.rejects(new ItabusProvider(async () => { throw new DOMException("private", "TimeoutError"); }).searchLocations("Roma"), { code: "UPSTREAM_TIMEOUT" });
 });

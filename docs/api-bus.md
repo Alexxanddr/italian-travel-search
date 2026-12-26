@@ -157,6 +157,6 @@ public routes. Client input cannot select a host or arbitrary URL.
 
 Every request has a finite timeout and bounded response parsing. HTTP `429`
 becomes `RATE_LIMITED`; network/non-success failures become
-`PROVIDER_UNAVAILABLE`; malformed or oversized responses become
-`INCOMPATIBLE_RESPONSE`. Successful locations are cached for one hour and
+`PROVIDER_UNAVAILABLE`; malformed responses become `INCOMPATIBLE_RESPONSE`, oversized bodies become
+`RESPONSE_TOO_LARGE` and timeouts become `UPSTREAM_TIMEOUT`. Successful locations are cached for one hour and
 journeys for 60 seconds; failures are not cached.

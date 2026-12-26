@@ -2,7 +2,7 @@ import { AppError, type Journey, type Location, type SearchInput } from "../doma
 import { observedJourneys, type Provider } from "./provider.ts";
 import { InFlight, TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
-import { requestSignal, responseJson } from "../upstream.ts";
+import { checkTimeout, discardBody, requestSignal, responseJson } from "../upstream.ts";
 import { euroFare } from "../fares.ts";
 
 const apiBaseUrl = "https://global.api.flixbus.com";
@@ -153,12 +153,14 @@ export class FlixBusProvider implements Provider {
   private async fetchJson(signal: AbortSignal | undefined, url: string): Promise<unknown> {
     try {
       const response = await this.fetcher(url, { headers: { accept: "application/json", "user-agent": "italian-travel-search/0.1" }, signal: requestSignal(signal, timeoutMs) });
+      if (!response.ok) await discardBody(response);
       if (response.status === 429) throw new AppError("RATE_LIMITED", "FlixBus rate limit exceeded", 429);
       if (!response.ok) throw new AppError("PROVIDER_UNAVAILABLE", `FlixBus responded with HTTP ${response.status}`, 503);
       return await responseJson(response, "FlixBus");
     } catch (error) {
       if (error instanceof AppError) throw error;
-      throw new AppError("PROVIDER_UNAVAILABLE", "FlixBus request timed out or failed", 503);
+      checkTimeout(error);
+      throw new AppError("PROVIDER_UNAVAILABLE", "FlixBus request failed", 503);
     }
   }
 }

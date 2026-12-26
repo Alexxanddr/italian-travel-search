@@ -1,22 +1,35 @@
 import { AppError } from "./domain.ts";
 
+export async function discardBody(response: Response) {
+  await response.body?.cancel().catch(() => undefined);
+}
+
+export function checkTimeout(error: unknown): void {
+  if (error instanceof Error && error.name === "TimeoutError") {
+    throw new AppError("UPSTREAM_TIMEOUT", "Provider request timed out", 504);
+  }
+}
+
 export async function responseBytes(response: Response, label: string, maximumBytes = 5_000_000): Promise<Buffer> {
   const reader = response.body?.getReader();
   if (reader === undefined) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
+  const tooLarge = new AppError("RESPONSE_TOO_LARGE", "Provider response exceeds the size limit", 502);
   let bytes = 0;
   try {
-    if (Number(response.headers.get("content-length")) > maximumBytes) throw new Error("oversized");
+    if (Number(response.headers.get("content-length")) > maximumBytes) throw tooLarge;
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > maximumBytes) throw new Error("oversized");
+      if (bytes > maximumBytes) throw tooLarge;
       chunks.push(value);
     }
-  } catch {
+  } catch (error) {
     await reader.cancel().catch(() => undefined);
-    throw new AppError("INCOMPATIBLE_RESPONSE", `${label} response is unreadable or too large`, 502);
+    if (error === tooLarge) throw tooLarge;
+    checkTimeout(error);
+    throw new AppError("PROVIDER_UNAVAILABLE", label + " response interrupted", 503);
   } finally {
     reader.releaseLock();
   }

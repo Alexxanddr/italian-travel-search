@@ -4,7 +4,7 @@ import { AppError, type Location, type RailSearchInput } from "../domain.ts";
 import type { RailQuote, RailQuoteProvider } from "./provider.ts";
 import { InFlight, TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
-import { requestSignal, responseJson } from "../upstream.ts";
+import { checkTimeout, discardBody, requestSignal, responseJson } from "../upstream.ts";
 import { fareAmount, fareCurrency } from "../fares.ts";
 
 const base = "https://www.lefrecce.it/Channels.Website.BFF.WEB/website";
@@ -112,7 +112,8 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
   private async request(signal: AbortSignal | undefined, path: string, body?: object): Promise<unknown> {
     let response: Response;
     try { response = await this.#fetch(`${base}${path}`, { method: body === undefined ? "GET" : "POST", headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body), signal: requestSignal(signal, 5_000) }); }
-    catch { throw new AppError("QUOTE_UNAVAILABLE", "Trenitalia quote request failed", 503); }
+    catch (error) { checkTimeout(error); throw new AppError("QUOTE_UNAVAILABLE", "Trenitalia quote request failed", 503); }
+    if (!response.ok) await discardBody(response);
     if (response.status === 429) throw new AppError("RATE_LIMITED", "Trenitalia quote rate limit reached", 429);
     if (!response.ok) throw new AppError("QUOTE_UNAVAILABLE", `Trenitalia quote returned HTTP ${response.status}`, 503);
     return responseJson(response, "Trenitalia quote", 2_000_000);

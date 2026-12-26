@@ -1,6 +1,6 @@
 import { AppError, type RailLiveStatus, type StationBoard } from "../domain.ts";
 import type { RailLiveProvider } from "./provider.ts";
-import { requestSignal, responseJson } from "../upstream.ts";
+import { checkTimeout, discardBody, requestSignal, responseJson } from "../upstream.ts";
 
 const base = "https://italoinviaggio.italotreno.com/api/";
 
@@ -28,7 +28,8 @@ export class ItaloLiveProvider implements RailLiveProvider {
   private async request(signal: AbortSignal | undefined, path: string): Promise<unknown> {
     let response: Response;
     try { response = await this.#fetch(`${base}${path}`, { headers: { accept: "application/json" }, signal: requestSignal(signal, 5_000) }); }
-    catch { throw new AppError("LIVE_STATUS_UNAVAILABLE", "Italo live request failed", 503); }
+    catch (error) { checkTimeout(error); throw new AppError("LIVE_STATUS_UNAVAILABLE", "Italo live request failed", 503); }
+    if (!response.ok) await discardBody(response);
     if (response.status === 429) throw new AppError("RATE_LIMITED", "Italo live rate limit reached", 429);
     if (!response.ok) throw new AppError("LIVE_STATUS_UNAVAILABLE", `Italo live returned HTTP ${response.status}`, 503);
     return responseJson(response, "Italo live", 1_000_000);

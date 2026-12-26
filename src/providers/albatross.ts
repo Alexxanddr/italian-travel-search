@@ -2,7 +2,7 @@ import { AppError, type Journey, type Location, type SearchInput } from "../doma
 import { observedJourneys, type Provider } from "./provider.ts";
 import { InFlight, TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
-import { requestSignal, responseJson } from "../upstream.ts";
+import { checkTimeout, discardBody, requestSignal, responseJson } from "../upstream.ts";
 import { euroFare } from "../fares.ts";
 
 const timeoutMs = 5_000;
@@ -265,12 +265,14 @@ export class AlbatrossProvider implements Provider {
         },
         signal: requestSignal(signal, timeoutMs),
       });
+      if (!response.ok) await discardBody(response);
       if (response.status === 429) throw new AppError("RATE_LIMITED", `${this.id} rate limit exceeded`, 429);
       if (!response.ok) throw new AppError("PROVIDER_UNAVAILABLE", `${this.id} responded with HTTP ${response.status}`, 503);
       return await responseJson(response, this.id);
     } catch (error) {
       if (error instanceof AppError) throw error;
-      throw new AppError("PROVIDER_UNAVAILABLE", `${this.id} request timed out or failed`, 503);
+      checkTimeout(error);
+      throw new AppError("PROVIDER_UNAVAILABLE", `${this.id} request failed`, 503);
     }
   }
 }

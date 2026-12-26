@@ -1,6 +1,6 @@
 import { AppError, type RailLiveStatus, type StationBoard } from "../domain.ts";
 import type { RailLiveProvider } from "./provider.ts";
-import { requestSignal, responseText } from "../upstream.ts";
+import { checkTimeout, discardBody, requestSignal, responseText } from "../upstream.ts";
 
 const base = "http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/";
 
@@ -36,8 +36,9 @@ export class TrenitaliaLiveProvider implements RailLiveProvider {
   private async request(signal: AbortSignal | undefined, path: string): Promise<string> {
     let response: Response;
     try { response = await this.#fetch(`${base}${path}`, { headers: { accept: "application/json, text/javascript, */*; q=0.01", referer: "http://www.viaggiatreno.it/infomobilita/index.jsp", "x-requested-with": "XMLHttpRequest" }, signal: requestSignal(signal, 5_000) }); }
-    catch { throw new AppError("LIVE_STATUS_UNAVAILABLE", "ViaggiaTreno request failed", 503); }
+    catch (error) { checkTimeout(error); throw new AppError("LIVE_STATUS_UNAVAILABLE", "ViaggiaTreno request failed", 503); }
     if (response.status === 204) throw new AppError("TRAIN_NOT_FOUND", "ViaggiaTreno record was not found", 404);
+    if (!response.ok) await discardBody(response);
     if (response.status === 429) throw new AppError("RATE_LIMITED", "ViaggiaTreno rate limit reached", 429);
     if (!response.ok) throw new AppError("LIVE_STATUS_UNAVAILABLE", `ViaggiaTreno returned HTTP ${response.status}`, 503);
     return responseText(response, "ViaggiaTreno", 2_000_000);

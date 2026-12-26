@@ -2,7 +2,7 @@ import { AppError, type Journey, type Location, type SearchInput } from "../doma
 import { observedJourneys, type Provider } from "./provider.ts";
 import { InFlight, TtlCache } from "../cache.ts";
 import { romeDay } from "../time.ts";
-import { requestSignal, responseJson } from "../upstream.ts";
+import { checkTimeout, discardBody, requestSignal, responseJson } from "../upstream.ts";
 import { fareAmount, fareCurrency } from "../fares.ts";
 
 const baseUrl = "https://app.itabus.it/on/demandware.store/Sites-ITABUS-Site/it";
@@ -261,12 +261,14 @@ export class ItabusProvider implements Provider {
         headers: { accept: "application/json", "user-agent": "italian-travel-search/0.1" },
         signal: requestSignal(signal, timeoutMs),
       });
+      if (!response.ok) await discardBody(response);
       if (response.status === 429) throw new AppError("RATE_LIMITED", "Itabus rate limit exceeded", 429);
       if (!response.ok) throw new AppError("PROVIDER_UNAVAILABLE", `Itabus responded with HTTP ${response.status}`, 503);
       return await responseJson(response, "Itabus");
     } catch (error) {
       if (error instanceof AppError) throw error;
-      throw new AppError("PROVIDER_UNAVAILABLE", "Itabus request timed out or failed", 503);
+      checkTimeout(error);
+      throw new AppError("PROVIDER_UNAVAILABLE", "Itabus request failed", 503);
     }
   }
 }

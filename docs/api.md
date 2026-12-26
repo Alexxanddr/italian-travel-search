@@ -40,6 +40,11 @@ Italo requires an amount for each passenger and enough seats on every leg.
 }
 ```
 
+Provider timeouts return `UPSTREAM_TIMEOUT`. Oversized responses return
+`RESPONSE_TOO_LARGE`, malformed JSON returns `INCOMPATIBLE_RESPONSE` and
+interrupted bodies return `PROVIDER_UNAVAILABLE`. These codes are also
+available in MCP. Non-success HTTP bodies are discarded without logging.
+
 Common error codes are `INVALID_INPUT`, `UNKNOWN_LOCATION`, `NO_JOURNEYS`,
 `PROVIDER_UNAVAILABLE`, `INCOMPATIBLE_RESPONSE`, and `RATE_LIMITED`. Rail also
 uses `AMBIGUOUS_LOCATION`, `COVERAGE_UNAVAILABLE`, `QUOTE_UNAVAILABLE`,
