@@ -52,13 +52,17 @@ export function validQuery(query: Query, now = Date.now()): boolean {
   return !!(query.origin.trim() && query.destination.trim());
 }
 export type Filters = { mode: 'all' | Mode; operators: Set<string>; from: string; to: string; maxPrice: string; currency: string; changes: string; future: boolean };
+function comparablePrice(trip: Trip) {
+  const train = rail(trip);
+  return train && !train.legs.some(leg => leg.includedInPrice === false) ? train.price : null;
+}
 export function filterTrips(trips: Trip[], filters: Filters, now = Date.now()): Trip[] {
   return trips.filter(trip => {
-    const data = trip.data, price = data.price, changes = rail(trip)?.changes;
+    const data = trip.data, price = comparablePrice(trip), changes = rail(trip)?.changes;
     const departure = clock(data.departure);
     return (filters.mode === 'all' || trip.mode === filters.mode) && (!filters.operators.size || filters.operators.has(data.provider)) &&
       (!filters.future || Date.parse(data.departure) > now) && (!filters.from || departure >= filters.from) && (!filters.to || departure <= filters.to) &&
-      (!filters.maxPrice || (price !== null && price.currency === filters.currency && rail(trip) !== undefined && price.amount <= Number(filters.maxPrice))) &&
+      (!filters.maxPrice || (price !== null && price.currency === filters.currency && price.amount <= Number(filters.maxPrice))) &&
       (!filters.changes || (changes !== undefined && changes <= Number(filters.changes)));
   });
 }
@@ -66,7 +70,7 @@ export function sortTrips(trips: Trip[], sort: string): Trip[] {
   return [...trips].sort((a, b) => {
     if (sort === 'price') {
       // Bus fares have no passenger basis in the HTTP contract; never rank them against rail totals.
-      const pa = rail(a)?.price, pb = rail(b)?.price;
+      const pa = comparablePrice(a), pb = comparablePrice(b);
       if (!pa || !pb) return Number(!pa) - Number(!pb) || a.data.provider.localeCompare(b.data.provider) || Date.parse(a.data.departure) - Date.parse(b.data.departure);
       return pa.currency.localeCompare(pb.currency) || pa.amount - pb.amount || Date.parse(a.data.departure) - Date.parse(b.data.departure);
     }
@@ -75,7 +79,7 @@ export function sortTrips(trips: Trip[], sort: string): Trip[] {
 }
 export function suggestions(trips: Trip[]): Array<{ trip: Trip; label: string; reason: string }> {
   const available = trips.filter(t => t.data.available === true);
-  const priced = available.filter(t => rail(t)?.price && !rail(t)?.legs.some(l => l.includedInPrice === false));
+  const priced = available.filter(t => comparablePrice(t));
   const currencies = new Set(priced.map(t => t.data.price!.currency));
   const comparable = currencies.size === 1 ? priced : [];
   const cheap = sortTrips(comparable, 'price')[0], fast = sortTrips(available, 'duration')[0];

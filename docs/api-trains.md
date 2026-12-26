@@ -226,6 +226,10 @@ source states that its ticket is excluded, the leg has
 }
 ```
 
+The adapter checks category, denomination and description for explicit fare
+conditions. Exclusion takes precedence. Binario keeps these fares visible
+but omits them from budget filters and total-price comparisons.
+
 Always show the warnings alongside the fare. Do not present UB as a train
 or imply that the quoted price covers a transfer explicitly excluded by the
 provider. The price stays exactly as quoted; no extra cost is estimated.

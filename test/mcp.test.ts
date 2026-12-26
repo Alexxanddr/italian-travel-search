@@ -230,7 +230,8 @@ test("preserves stop addresses and excluded urban transfer warnings in MCP outpu
   const buses = await client.callTool({ name: "search_journeys", arguments: args });
   assert.equal((buses.structuredContent as { journeys: Array<{ destination: { address: string } }> }).journeys[0]?.destination.address, "via Synthetic");
   assert.match(JSON.stringify(buses.content), /via Synthetic/);
-  const trains = await client.callTool({ name: "search_train_journeys", arguments: args });
+  const initial = await client.callTool({ name: "search_train_journeys", arguments: { ...args, snapshot: true } });
+  const trains = await client.callTool({ name: "search_train_journeys", arguments: { searchId: (initial.structuredContent as { searchId: string }).searchId } });
   const first = (trains.structuredContent as { journeys: Array<{ warnings: string[]; legs: Array<{ includedInPrice: boolean }> }> }).journeys[0]!;
   assert.equal(first.legs[0]?.includedInPrice, false); assert.equal(first.warnings.length, 1);
   assert.match(JSON.stringify(trains.content), /Transfer not included/);

@@ -68,3 +68,12 @@ test('city resolution uses only exact station or explicit all-stations catalog e
   assert.equal(locationName('Rende (Cosenza Nord)'), 'Rende (Cosenza Nord)');
   assert.equal(readQuery('?mode=train&trainOrigin=Roma+Termini&trainDestination=Cosenza').origin, 'Roma Termini');
 });
+
+test('price filters, sorting and recommendations compare only complete totals', () => {
+  const cheap = train(1);
+  const excluded = trip({ ...cheap, legs: [{ ...cheap.legs[0]!, includedInPrice: false }] });
+  const complete = trip(train());
+  assert.deepEqual(filterTrips([excluded, complete], { ...defaults, maxPrice: '50' }), [complete]);
+  assert.deepEqual(sortTrips([excluded, complete], 'price'), [complete, excluded]);
+  assert.equal(suggestions([excluded, complete]).find(p => p.label === 'Economico')?.trip, complete);
+});

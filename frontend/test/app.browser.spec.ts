@@ -109,6 +109,8 @@ test('null fare, excluded UB transfer, details and source remain explicit', asyn
   await expect(busResult.locator('.fare')).toContainText('Non disponibile');
   await expect(busResult.locator('.fare')).not.toContainText('0,00');
   const railResult = page.locator('#trip-list article').filter({ hasText: 'Trenitalia' });
+  await expect(railResult.locator('.fare')).toContainText('Trasferimento urbano escluso dal prezzo');
+  await expect(railResult.locator('.fare')).not.toContainText('Totale');
   await expect(railResult.locator('.warnings')).toContainText('escluso');
   await railResult.locator('summary').click();
   await expect(railResult.locator('.legs')).toContainText('Trasferimento urbano');

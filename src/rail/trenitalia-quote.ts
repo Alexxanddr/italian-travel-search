@@ -64,7 +64,7 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
               trainNumber: trainNumber(train),
               ...(train.urban === true || train.acronym === "UB" ? {
                 transportMode: "urban_transfer" as const,
-                ...(/not included|non inclus[oa]/i.test(optionalString(train.trainCategory) ?? "") ? { includedInPrice: false } : {}),
+                ...transferFare(train),
                 ...(typeof train.denomination === "string" ? { description: String(train.denomination) } : {}),
               } : {}),
               origin: { id: optionalString(node.bdoOrigin) ?? requiredString(node.origin), name: requiredString(node.origin) },
@@ -101,6 +101,12 @@ export class TrenitaliaQuoteProvider implements RailQuoteProvider {
   }
 }
 
+function transferFare(train: Record<string, unknown>) {
+  const fields = [train.trainCategory, train.denomination, train.description].filter((field): field is string => typeof field === "string");
+  if (fields.some(field => /\b(?:not\s+included|non\s+inclus[oa]|esclus[oa]\s+dal\s+prezzo|excluded\s+from\s+the\s+price)\b/i.test(field))) return { includedInPrice: false };
+  if (fields.some(field => /\b(?:included\s+in\s+(?:the\s+)?price|inclus[oa]\s+nel\s+prezzo)\b/i.test(field))) return { includedInPrice: true };
+  return {};
+}
 function stripLocalizedName(value: string) { return value.replace(/\s+\([^)]*\)$/, ""); }
 function object(value: unknown): Record<string, unknown> { if (typeof value !== "object" || value === null || Array.isArray(value)) throw new AppError("INCOMPATIBLE_RESPONSE", "Incompatible Trenitalia quote response", 502); return value as Record<string, unknown>; }
 function optionalObject(value: unknown) { return value === undefined || value === null ? {} : object(value); }

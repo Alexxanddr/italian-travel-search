@@ -57,3 +57,16 @@ test("provides cached live station discovery without a timetable cache", async (
   await provider.searchLocations("Roma");
   assert.equal(requests, 1);
 });
+
+test("recognizes explicit inclusion, exclusion and unknown urban transfer conditions", async () => {
+  for (const [description, expected] of [["Biglietto non incluso nel prezzo", false], ["Ticket included in the price", true], ["Urban transfer", undefined]] as const) {
+    const departureTime = "2026-11-10T09:00:00+01:00", arrivalTime = "2026-11-10T09:20:00+01:00";
+    const source = new TrenitaliaQuoteProvider(async () => Response.json({ solutions: [{ solution: {
+      departureTime, arrivalTime, nodes: [{ origin: "Roma Termini", destination: "Roma Ostiense", departureTime, arrivalTime,
+        train: { acronym: "UB", denomination: description } }],
+    } }] }));
+    const [journey] = await new LiveRailProvider(source).searchJourneys({ ...input, origin: "IT::StopPlace:1", destination: "IT::StopPlace:2" });
+    assert.equal(journey?.legs[0]?.includedInPrice, expected);
+    assert.equal(Boolean(journey?.warnings?.length), expected === false);
+  }
+});
